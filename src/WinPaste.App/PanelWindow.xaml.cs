@@ -47,6 +47,17 @@ public partial class PanelWindow : Window
     /// <summary>用户确认了某张卡片。paste=true 表示粘到前台窗口，false 表示只写回剪贴板。</summary>
     public event Action<ClipRecord, bool>? CardActivated;
 
+    /// <summary>用户要求把当前选中的卡片固定 / 取消固定。</summary>
+    public event Action<ClipRecord>? PinToggled;
+
+    /// <summary>用户删除了某张卡片（此时只是从界面移除，数据库由 App 延迟提交，可撤销）。</summary>
+    public event Action<ClipRecord>? DeleteRequested;
+
+    /// <summary>用户按 Ctrl+Z 撤销删除。</summary>
+    public event Action? UndoRequested;
+
+    private readonly System.Windows.Threading.DispatcherTimer _toastTimer = new();
+
     public PanelWindow()
     {
         InitializeComponent();
@@ -61,6 +72,12 @@ public partial class PanelWindow : Window
 
         HistoryTab.MouseLeftButtonUp += (_, _) => SwitchTab(false);
         PinnedTab.MouseLeftButtonUp += (_, _) => SwitchTab(true);
+
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            Toast.Visibility = Visibility.Collapsed;
+        };
 
         // 点面板外自动收起。底部面板占掉四分之一屏，不能只靠 Esc 关。
         // 但要放过刚显示的那一瞬间：SetForegroundWindow 可能失败，会立刻触发 Deactivated。
@@ -237,6 +254,58 @@ public partial class PanelWindow : Window
         }
     }
 
+    private void TogglePinSelected()
+    {
+        var record = SelectedRecord;
+        if (record is null) return;
+        PinToggled?.Invoke(record);
+    }
+
+    /// <summary>
+    /// 删除先从界面移除，数据库由 App 延迟 3 秒提交，期间可 Ctrl+Z 撤销。
+    /// 直接删库就没法撤销了。
+    /// </summary>
+    private void DeleteSelected()
+    {
+        var record = SelectedRecord;
+        if (record is null) return;
+
+        var index = _selected;
+        var entry = _cards.FirstOrDefault(c => c.Record.Id == record.Id);
+        _cards.Remove(entry);
+        CardHost.Children.Remove(entry.Card);
+        _visible.Remove(entry.Card);
+
+        if (_visible.Count == 0)
+        {
+            _inCards = false;
+            _selected = -1;
+        }
+        else
+        {
+            _selected = Math.Clamp(index, 0, _visible.Count - 1);
+        }
+
+        UpdateSelectionVisual();
+        ShowToast("已删除 · 3 秒内 Ctrl+Z 撤销", 3000);
+        DeleteRequested?.Invoke(record);
+    }
+
+    public void ShowToast(string text, int milliseconds)
+    {
+        ToastText.Text = text;
+        Toast.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
+        _toastTimer.Start();
+    }
+
+    public void HideToast()
+    {
+        _toastTimer.Stop();
+        Toast.Visibility = Visibility.Collapsed;
+    }
+
     private Border BuildCard(ClipRecord clip)
     {
         var text = new TextBlock
@@ -353,8 +422,33 @@ public partial class PanelWindow : Window
             return;
         }
 
+        // 撤销删除要在任何时候都能按，不限于卡片行模式
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == System.Windows.Input.Key.Z)
+        {
+            UndoRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
         if (_inCards)
         {
+            var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+
+            if (ctrl && e.Key == System.Windows.Input.Key.P)
+            {
+                TogglePinSelected();
+                e.Handled = true;
+                return;
+            }
+
+            // 只在卡片行模式接管 Delete，否则会抢掉搜索框的删字功能
+            if (e.Key == System.Windows.Input.Key.Delete)
+            {
+                DeleteSelected();
+                e.Handled = true;
+                return;
+            }
+
             switch (e.Key)
             {
                 case System.Windows.Input.Key.Left:

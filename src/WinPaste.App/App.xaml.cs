@@ -215,6 +215,9 @@ public partial class App : System.Windows.Application
         }
 
         _panel!.CardActivated += OnCardActivated;
+        _panel.PinToggled += OnPinToggled;
+        _panel.DeleteRequested += OnDeleteRequested;
+        _panel.UndoRequested += OnUndoDelete;
         RefreshPanel();
         Log.Info($"剪贴板监听已启动，已有 {_clips.Snapshot().Count} 条记录。");
     }
@@ -267,6 +270,54 @@ public partial class App : System.Windows.Application
                 Log.Error("自动粘贴失败", ex);
             }
         });
+    }
+
+    private void OnPinToggled(ClipRecord clip)
+    {
+        if (_clips is null) return;
+
+        var wasPinned = clip.Pinned;
+        _clips.TogglePin(clip);
+        _panel?.ShowToast(wasPinned ? "已取消固定" : "已固定到 «固定» 页签", 1600);
+    }
+
+    private readonly List<long> _pendingDeletes = new();
+
+    /// <summary>
+    /// 删除先软删（从列表隐藏），3 秒后才真正落库。这样 Ctrl+Z 才有东西可撤销。
+    /// </summary>
+    private void OnDeleteRequested(ClipRecord clip)
+    {
+        if (_clips is null) return;
+
+        _clips.Hide(clip.Id);
+        _pendingDeletes.Add(clip.Id);
+
+        var timer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+
+            // 撤销时会先从 _pendingDeletes 移除，这里就取不到，自然跳过
+            if (_pendingDeletes.Remove(clip.Id))
+                _clips?.CommitDelete(clip.Id);
+        };
+
+        timer.Start();
+    }
+
+    private void OnUndoDelete()
+    {
+        if (_clips is null || _pendingDeletes.Count == 0) return;
+
+        var id = _pendingDeletes[^1];
+        _pendingDeletes.RemoveAt(_pendingDeletes.Count - 1);
+        _clips.Unhide(id);
+        _panel?.ShowToast("已恢复", 1500);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

@@ -14,6 +14,7 @@ public sealed class ClipService : IDisposable
 
     private readonly ClipStore _store;
     private readonly object _writeGate = new();
+    private readonly HashSet<long> _hidden = new();
 
     private int _busy;
     private long _suppressUntil;
@@ -28,7 +29,31 @@ public sealed class ClipService : IDisposable
         _cache = _store.All();
     }
 
-    public IReadOnlyList<ClipRecord> Snapshot() => _cache;
+    public IReadOnlyList<ClipRecord> Snapshot()
+        => _hidden.Count == 0 ? _cache : _cache.Where(c => !_hidden.Contains(c.Id)).ToList();
+
+    /// <summary>删除的「软」阶段：只从列表里藏起来，数据库还在，可以撤销。</summary>
+    public void Hide(long id) => _hidden.Add(id);
+
+    public void Unhide(long id)
+    {
+        _hidden.Remove(id);
+        Changed?.Invoke();
+    }
+
+    /// <summary>撤销窗口过了，真正落库删除。</summary>
+    public void CommitDelete(long id)
+    {
+        _hidden.Remove(id);
+
+        lock (_writeGate)
+        {
+            _store.Delete(id);
+            _cache = _store.All();
+        }
+
+        Changed?.Invoke();
+    }
 
     /// <summary>暂停时不收录，但已有内容仍可查看和复制。</summary>
     public bool Paused { get; set; }
