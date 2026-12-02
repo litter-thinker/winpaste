@@ -19,6 +19,7 @@ public partial class App : System.Windows.Application
     private HotkeyManager? _hotkey;
     private HwndSource? _hwndSource;
     private IntPtr _hwnd;
+    private bool _isExiting;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -92,6 +93,15 @@ public partial class App : System.Windows.Application
     private void CreatePanel()
     {
         _panel = new PanelWindow { Opacity = 0 };
+
+        // 窗口一旦 Close 掉就再也 Show 不回来，热键也会失效。除退出流程外一律拦截。
+        _panel.Closing += (_, args) =>
+        {
+            if (_isExiting) return;
+            args.Cancel = true;
+            _panel?.Hide();
+        };
+
         _panel.Show();
         _panel.Hide();
         _panel.Opacity = 1;
@@ -145,20 +155,32 @@ public partial class App : System.Windows.Application
 
     private void ShowPanel()
     {
-        if (_panel is null) return;
+        if (_panel is null || Dispatcher.HasShutdownStarted) return;
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
-        _panel.PrepareForShow();
-        _panel.Opacity = 0;
-        _panel.Show();
-        _panel.PositionNearForeground();
-        _panel.Activate();
-        NativeMethods.SetForegroundWindow(_panel.Handle);
-        _panel.Opacity = 1;
-        _panel.FocusSearch();
+        try
+        {
+            _panel.PrepareForShow();
+            _panel.Opacity = 0;
+            _panel.Show();
+            _panel.PositionNearForeground();
+            _panel.Activate();
+            NativeMethods.SetForegroundWindow(_panel.Handle);
+            _panel.Opacity = 1;
+            _panel.FocusSearch();
 
-        Log.Info($"面板显示耗时 {sw.Elapsed.TotalMilliseconds:F1} ms");
+            Log.Info($"面板显示耗时 {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 窗口正在关闭时收到唤起请求，属竞态，忽略本次即可，不能让整个进程崩掉
+            Log.Error("面板状态异常，已忽略本次唤起", ex);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("显示面板失败", ex);
+        }
     }
 
     private void HidePanel()
@@ -174,7 +196,17 @@ public partial class App : System.Windows.Application
         {
             while (_showEvent.WaitOne())
             {
-                Dispatcher.BeginInvoke(new Action(ShowPanel));
+                if (Dispatcher.HasShutdownStarted) break;
+
+                try
+                {
+                    Dispatcher.BeginInvoke(new Action(ShowPanel));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("转交唤起请求失败，监听线程退出", ex);
+                    break;
+                }
             }
         })
         {
@@ -204,11 +236,14 @@ public partial class App : System.Windows.Application
     private void ExitApplication()
     {
         Log.Info("用户从托盘要求退出。");
+        _isExiting = true;
         Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _isExiting = true;
+
         try
         {
             _hotkey?.Unregister();
