@@ -341,10 +341,11 @@ public partial class PanelWindow : Window
 
     public bool NumbersVisible => _showNumbers;
 
-    /// <summary>Alt 单按切换序号显示。序号对应当前页签里从左到右的顺序。</summary>
-    public void ToggleNumbers()
+    /// <summary>按住 Alt 时显示序号；对应当前页签里从左到右的顺序。</summary>
+    public void ShowNumbers()
     {
-        _showNumbers = !_showNumbers;
+        if (_showNumbers) return;
+        _showNumbers = true;
         RenumberBadges();
     }
 

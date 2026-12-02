@@ -409,23 +409,35 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _keyboardWatcher.AltTapped += OnAltTapped;
+        _keyboardWatcher.AltPressed += OnAltPressed;
+        _keyboardWatcher.AltReleased += OnAltReleased;
+        _keyboardWatcher.AltOtherKey += OnAltOtherKey;
         _keyboardWatcher.AltDigit += OnAltDigit;
         Log.Info("全局键盘钩子已安装。");
     }
 
-    private void OnAltTapped()
+    /// <summary>按住 Alt：把序号铺出来。松开就收回，像按住一个修饰键。</summary>
+    private void OnAltPressed()
     {
         if (_panel is null || !_panel.IsVisible) return;
+        _panel.ShowNumbers();
+    }
 
-        _panel.ToggleNumbers();
-        Log.Info(_panel.NumbersVisible ? "序号已显示" : "序号已隐藏");
+    private void OnAltReleased()
+    {
+        _panel?.HideNumbers();
+    }
+
+    /// <summary>按住 Alt 期间按了别的键（Tab、V 之类），先把序号撤掉。</summary>
+    private void OnAltOtherKey()
+    {
+        _panel?.HideNumbers();
     }
 
     private bool OnAltDigit(int index)
     {
         if (_panel is null || !_panel.IsVisible) return false;
-        if (!_panel.NumbersVisible) return false; // 没显示序号时不拦截数字键
+        if (!_panel.NumbersVisible) return false; // 序号没显示时，数字键照常给前台程序
 
         var panel = _panel;
 

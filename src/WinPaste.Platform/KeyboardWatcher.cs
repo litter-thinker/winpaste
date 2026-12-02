@@ -15,10 +15,15 @@ public sealed class KeyboardWatcher : IDisposable
     private IntPtr _hook;
 
     private bool _altDown;
-    private bool _otherKeyWhileAlt;
 
-    /// <summary>单按了一下 Alt（按下期间没碰其他键）。</summary>
-    public event Action? AltTapped;
+    /// <summary>Alt 被按住（数字应立刻显示出来）。</summary>
+    public event Action? AltPressed;
+
+    /// <summary>Alt 松开（数字消失）。</summary>
+    public event Action? AltReleased;
+
+    /// <summary>按住 Alt 期间按了别的键（如 Tab），数字先撤掉，避免碍眼。</summary>
+    public event Action? AltOtherKey;
 
     /// <summary>Alt + 数字。返回 true 表示已消费，该按键不再传给前台程序。</summary>
     public event Func<int, bool>? AltDigit;
@@ -48,33 +53,33 @@ public sealed class KeyboardWatcher : IDisposable
                 {
                     if (IsAltKey(vk))
                     {
-                        _altDown = true;
-                        _otherKeyWhileAlt = false;
+                        if (!_altDown)
+                        {
+                            _altDown = true;
+                            AltPressed?.Invoke();
+                        }
                     }
-                    else
+                    else if (_altDown)
                     {
-                        _otherKeyWhileAlt = true;
-
-                        if (_altDown && TryMapDigit(vk, out var index))
+                        if (TryMapDigit(vk, out var index))
                         {
                             var consumed = AltDigit?.Invoke(index) ?? false;
                             if (consumed) return (IntPtr)1;
                         }
+                        else
+                        {
+                            AltOtherKey?.Invoke();
+                        }
                     }
-                }
-                else if (wParam == (IntPtr)NativeMethods.WM_KEYDOWN)
-                {
-                    // Alt 按着时普通字符键也会走 SYSKEYDOWN，这里主要兜住极少数情况
-                    if (_altDown) _otherKeyWhileAlt = true;
                 }
                 else if ((wParam == (IntPtr)NativeMethods.WM_SYSKEYUP || wParam == (IntPtr)NativeMethods.WM_KEYUP)
                          && IsAltKey(vk))
                 {
-                    var wasTap = _altDown && !_otherKeyWhileAlt;
-                    _altDown = false;
-                    _otherKeyWhileAlt = false;
-
-                    if (wasTap) AltTapped?.Invoke();
+                    if (_altDown)
+                    {
+                        _altDown = false;
+                        AltReleased?.Invoke();
+                    }
                 }
             }
         }
