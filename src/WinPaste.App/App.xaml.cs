@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Interop;
 using WinPaste.Core;
@@ -23,24 +24,66 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        AppPaths.Ensure();
-        Log.Init(AppPaths.LogsDir);
-
-        _mutex = new Mutex(true, MutexName, out var isFirstInstance);
-        if (!isFirstInstance)
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
-            Log.Info("已有实例在运行，通知其显示面板后退出。");
-            SignalExistingInstance();
-            Shutdown();
-            return;
+            var ex = args.ExceptionObject as Exception;
+            Log.Error("未处理异常", ex);
+            WriteStartupError(ex?.ToString() ?? "未知异常");
+        };
+
+        try
+        {
+            AppPaths.Ensure();
+            Log.Init(AppPaths.LogsDir);
+
+            _mutex = new Mutex(true, MutexName, out var isFirstInstance);
+            if (!isFirstInstance)
+            {
+                Log.Info("已有实例在运行，通知其显示面板后退出。");
+                SignalExistingInstance();
+                Shutdown();
+                return;
+            }
+
+            StartShowListener();
+            CreatePanel();
+            CreateTray();
+            RegisterHotkey();
+
+            Log.Info("初始化完成。");
+
+            // 首次启动必须让用户看见东西。托盘程序静默启动，用户会以为它没打开。
+            ShowPanel();
+            _tray?.Notify("WinPaste 已启动", "按 Ctrl+Shift+V 随时打开面板；右键托盘图标可退出。");
         }
+        catch (Exception ex)
+        {
+            Log.Error("启动失败", ex);
+            WriteStartupError(ex.ToString());
+            System.Windows.MessageBox.Show(
+                "WinPaste 启动失败：\n\n" + ex.Message +
+                "\n\n详细信息已写入程序目录下的 startup-error.log",
+                "WinPaste 启动失败",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown();
+        }
+    }
 
-        StartShowListener();
-        CreatePanel();
-        CreateTray();
-        RegisterHotkey();
-
-        Log.Info("初始化完成。");
+    /// <summary>
+    /// 启动阶段的异常可能发生在日志系统就绪之前，因此额外写一份到程序目录，保证可诊断。
+    /// </summary>
+    private static void WriteStartupError(string text)
+    {
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "startup-error.log");
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}{Environment.NewLine}{text}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch
+        {
+            // 连这个都写不了就没办法了
+        }
     }
 
     /// <summary>

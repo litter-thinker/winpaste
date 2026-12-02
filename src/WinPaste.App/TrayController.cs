@@ -33,6 +33,22 @@ public sealed class TrayController : IDisposable
         };
     }
 
+    /// <summary>
+    /// Win11 默认把新托盘图标收进折叠区，用户看不见。启动时给一次气泡提示，
+    /// 否则他会以为程序没打开——这是「双击后毫无反应」的主因。
+    /// </summary>
+    public void Notify(string title, string text, int milliseconds = 4000)
+    {
+        try
+        {
+            _icon.ShowBalloonTip(milliseconds, title, text, Forms.ToolTipIcon.Info);
+        }
+        catch
+        {
+            // 通知被系统关闭时静默失败，不影响主流程
+        }
+    }
+
     public void Dispose()
     {
         _icon.Visible = false;

@@ -47,15 +47,20 @@
             <Border Height="1" Background="#E5E7EB" />
 
             <StackPanel Margin="0,34,0,34">
-                <TextBlock Text="复制点什么试试"
+                <TextBlock Text="WinPaste 正在运行"
                            FontSize="13"
                            Foreground="#6B7280"
                            HorizontalAlignment="Center" />
-                <TextBlock Text="这一版只有托盘与快捷键，剪贴板收录在阶段 2"
+                <TextBlock Text="关掉这个面板后，按 Ctrl+Shift+V 随时唤起"
                            FontSize="11"
                            Foreground="#9CA3AF"
                            HorizontalAlignment="Center"
                            Margin="0,8,0,0" />
+                <TextBlock Text="（剪贴板收录将在阶段 2 接上）"
+                           FontSize="11"
+                           Foreground="#C4C8CE"
+                           HorizontalAlignment="Center"
+                           Margin="0,4,0,0" />
             </StackPanel>
         </StackPanel>
     </Border>
