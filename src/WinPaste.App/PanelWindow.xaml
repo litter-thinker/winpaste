@@ -24,7 +24,7 @@
             <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.16" Color="#000000" />
         </Border.Effect>
 
-        <Grid>
+        <Grid x:Name="RootGrid" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -50,7 +50,8 @@
                                VerticalAlignment="Center" />
                 </Border>
 
-                <Border Width="520"
+                <Border x:Name="SearchHost"
+                        Width="520"
                         Height="40"
                         CornerRadius="10"
                         Background="#F4F5F7"

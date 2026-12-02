@@ -20,6 +20,7 @@ public partial class App : System.Windows.Application
     private HotkeyManager? _hotkey;
     private HwndSource? _hwndSource;
     private ClipService? _clips;
+    private MouseClickWatcher? _mouseWatcher;
     private AppSettings _settings = new();
     private HotkeyPreset _currentPreset = HotkeyPresets.Default;
     private IntPtr _targetHwnd;
@@ -54,6 +55,7 @@ public partial class App : System.Windows.Application
 
             StartShowListener();
             CreatePanel();
+            StartOutsideClickWatcher();
             CreateTray();
             RegisterHotkey();
             StartClipboardCapture();
@@ -320,6 +322,33 @@ public partial class App : System.Windows.Application
         _panel?.ShowToast("已恢复", 1500);
     }
 
+    /// <summary>
+    /// 面板不抢焦点时收不到 Deactivated，只能靠全局左键钩子判断「点了面板外面」。
+    /// 面板内部空白处的关闭由 PanelWindow 自己处理。
+    /// </summary>
+    private void StartOutsideClickWatcher()
+    {
+        _mouseWatcher = new MouseClickWatcher();
+        if (!_mouseWatcher.IsActive)
+        {
+            Log.Error("全局鼠标钩子安装失败，面板只能靠 Esc / 热键关闭。");
+            return;
+        }
+
+        _mouseWatcher.LeftButtonDown += OnGlobalLeftClick;
+        Log.Info("全局鼠标钩子已安装。");
+    }
+
+    private void OnGlobalLeftClick(int x, int y)
+    {
+        if (_panel is null || !_panel.IsVisible) return;
+        if (_hwnd == IntPtr.Zero) return;
+        if (!NativeMethods.GetWindowRect(_hwnd, out var rect)) return;
+
+        var inside = x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom;
+        if (!inside) HidePanel();
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == NativeMethods.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
@@ -361,10 +390,10 @@ public partial class App : System.Windows.Application
             _panel.Opacity = 0;
             _panel.Show();
             _panel.DockToBottom();
-            _panel.Activate();
-            NativeMethods.SetForegroundWindow(_panel.Handle);
             _panel.Opacity = 1;
-            _panel.FocusSearch();
+
+            // 关键：不抢焦点、不把光标塞进搜索框。
+            // 用户可能正在别的输入框里打字，一抢就等于打断他；要输入得自己点搜索框。
             _panel.MarkShown();
 
             Log.Info($"面板显示耗时 {sw.Elapsed.TotalMilliseconds:F1} ms");
@@ -453,6 +482,7 @@ public partial class App : System.Windows.Application
         }
 
         _tray?.Dispose();
+        _mouseWatcher?.Dispose();
         _clips?.Dispose();
 
         try

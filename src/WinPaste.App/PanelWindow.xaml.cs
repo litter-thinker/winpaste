@@ -70,8 +70,23 @@ public partial class PanelWindow : Window
             ApplyFilter(SearchBox.Text);
         };
 
-        HistoryTab.MouseLeftButtonUp += (_, _) => SwitchTab(false);
-        PinnedTab.MouseLeftButtonUp += (_, _) => SwitchTab(true);
+        HistoryTab.MouseLeftButtonUp += (_, e) => { e.Handled = true; SwitchTab(false); };
+        PinnedTab.MouseLeftButtonUp += (_, e) => { e.Handled = true; SwitchTab(true); };
+
+        // 点面板内空白处也收起。子元素（搜索框、页签、卡片）会把事件标记为已处理，
+        // 所以这个处理器只会在真正的空白区域触发。
+        RootGrid.MouseLeftButtonUp += (_, _) => Hide();
+
+        // 面板打开时不抢焦点，所以要输入必须自己点搜索框
+        SearchHost.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        SearchHost.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            FocusSearch();
+        };
+
+        HistoryTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        PinnedTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
 
         _toastTimer.Tick += (_, _) =>
         {
@@ -363,7 +378,13 @@ public partial class PanelWindow : Window
             ToolTip = clip.Preview.Length > 120 ? clip.Preview : null
         };
 
-        card.MouseLeftButtonUp += (_, _) => CardActivated?.Invoke(clip, true);
+        card.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        card.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            CardActivated?.Invoke(clip, true);
+        };
+
         return card;
     }
 
