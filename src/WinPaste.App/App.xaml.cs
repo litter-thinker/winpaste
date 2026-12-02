@@ -278,7 +278,12 @@ public partial class App : System.Windows.Application
         {
             try
             {
-                Thread.Sleep(60);
+                // Alt 快选时用户手还按着 Alt，此刻发 Ctrl+V 会变成 Ctrl+Alt+V，
+                // 绝大多数程序不认，等于白发。等 Alt 松开（最多 800ms）再发。
+                for (var i = 0; i < 40 && KeyboardWatcher.IsAltPhysicallyDown(); i++)
+                    Thread.Sleep(20);
+
+                Thread.Sleep(40);
 
                 if (!restored)
                 {
@@ -437,12 +442,16 @@ public partial class App : System.Windows.Application
     private bool OnAltDigit(int index)
     {
         if (_panel is null || !_panel.IsVisible) return false;
-        if (!_panel.NumbersVisible) return false; // 序号没显示时，数字键照常给前台程序
 
         var panel = _panel;
 
-        // 钩子回调必须立刻返回，否则整个系统的输入都会变卡
-        Dispatcher.BeginInvoke(new Action(() => panel.PasteByIndex(index)));
+        // 序号没显示也照粘——只要面板开着且 Alt 是按着的，意图就是「用这个序号」
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            Log.Info($"Alt+{index + 1} 快选");
+            panel.PasteByIndex(index);
+        }));
+
         return true;
     }
 

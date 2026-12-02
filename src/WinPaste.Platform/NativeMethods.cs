@@ -253,4 +253,7 @@ public static class NativeMethods
 
     [DllImport("user32.dll", EntryPoint = "CallNextHookEx")]
     public static extern IntPtr CallNextHookExKeyboard(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
 }

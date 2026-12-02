@@ -49,7 +49,7 @@ public sealed class KeyboardWatcher : IDisposable
                 var info = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
                 var vk = (int)info.vkCode;
 
-                if (wParam == (IntPtr)NativeMethods.WM_SYSKEYDOWN)
+                if (wParam == (IntPtr)NativeMethods.WM_SYSKEYDOWN || wParam == (IntPtr)NativeMethods.WM_KEYDOWN)
                 {
                     if (IsAltKey(vk))
                     {
@@ -59,8 +59,10 @@ public sealed class KeyboardWatcher : IDisposable
                             AltPressed?.Invoke();
                         }
                     }
-                    else if (_altDown)
+                    else if (IsAltPhysicallyDown())
                     {
+                        // 不能只信事件里记的 _altDown：Alt 按下后系统可能先甩一个抬起消息
+                        // （菜单模式），状态会被清掉，数字就按不动了。直接查物理键盘。
                         if (TryMapDigit(vk, out var index))
                         {
                             var consumed = AltDigit?.Invoke(index) ?? false;
@@ -75,11 +77,8 @@ public sealed class KeyboardWatcher : IDisposable
                 else if ((wParam == (IntPtr)NativeMethods.WM_SYSKEYUP || wParam == (IntPtr)NativeMethods.WM_KEYUP)
                          && IsAltKey(vk))
                 {
-                    if (_altDown)
-                    {
-                        _altDown = false;
-                        AltReleased?.Invoke();
-                    }
+                    _altDown = false;
+                    AltReleased?.Invoke();
                 }
             }
         }
@@ -93,6 +92,10 @@ public sealed class KeyboardWatcher : IDisposable
 
     /// <summary>左 Alt / 右 Alt / 通用 Alt 都算。</summary>
     private static bool IsAltKey(int vk) => vk is 0x12 or 0xA4 or 0xA5;
+
+    /// <summary>直接问系统：此刻 Alt 键在物理上是否按着。比记事件状态可靠得多。</summary>
+    public static bool IsAltPhysicallyDown()
+        => (NativeMethods.GetAsyncKeyState((int)NativeMethods.VK_MENU) & 0x8000) != 0;
 
     /// <summary>1–9 → 0–8；0 视作第 10 张。</summary>
     private static bool TryMapDigit(int vk, out int index)
