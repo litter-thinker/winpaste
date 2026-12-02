@@ -61,6 +61,17 @@ public partial class PanelWindow : Window
 
     private readonly System.Windows.Threading.DispatcherTimer _toastTimer = new();
 
+    private bool _menuOpen;
+
+    private bool _showNumbers;
+    private readonly Dictionary<Border, TextBlock> _badges = new();
+
+    /// <summary>
+    /// 右键菜单打开中。菜单是独立弹出的窗口，落点在面板矩形之外，
+    /// 若不屏蔽全局点击钩子，点菜单项的瞬间面板就会被收起。
+    /// </summary>
+    public bool IsMenuOpen => _menuOpen;
+
     public PanelWindow()
     {
         InitializeComponent();
@@ -102,6 +113,7 @@ public partial class PanelWindow : Window
         Deactivated += (_, _) =>
         {
             if (!IsVisible) return;
+            if (_menuOpen) return;
             if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 400) return;
             Hide();
         };
@@ -119,6 +131,7 @@ public partial class PanelWindow : Window
         SearchBox.Text = string.Empty;
         PlaceholderText.Visibility = Visibility.Visible;
         _showPinned = false;
+        _showNumbers = false;
         UpdateTabStyles();
         Render();
     }
@@ -184,6 +197,7 @@ public partial class PanelWindow : Window
         CardHost.Children.Clear();
         _cards.Clear();
         _visible.Clear();
+        _badges.Clear();
         _inCards = false;
 
         var items = _clips.Where(c => c.Pinned == _showPinned).ToList();
@@ -224,6 +238,7 @@ public partial class PanelWindow : Window
         _inCards = false;
         _selected = -1;
         UpdateSelectionVisual();
+        RenumberBadges();
     }
 
     private void EnterCards(int index)
@@ -324,6 +339,53 @@ public partial class PanelWindow : Window
         Toast.Visibility = Visibility.Collapsed;
     }
 
+    public bool NumbersVisible => _showNumbers;
+
+    /// <summary>Alt 单按切换序号显示。序号对应当前页签里从左到右的顺序。</summary>
+    public void ToggleNumbers()
+    {
+        _showNumbers = !_showNumbers;
+        RenumberBadges();
+    }
+
+    public void HideNumbers()
+    {
+        if (!_showNumbers) return;
+        _showNumbers = false;
+        RenumberBadges();
+    }
+
+    /// <summary>Alt+数字：按当前可见顺序直接粘贴第 N 张。</summary>
+    public bool PasteByIndex(int index)
+    {
+        if (index < 0 || index >= _visible.Count) return false;
+
+        var entry = _cards.FirstOrDefault(c => c.Card == _visible[index]);
+        if (entry.Record is null) return false;
+
+        HideNumbers();
+        CardActivated?.Invoke(entry.Record, true);
+        return true;
+    }
+
+    private void RenumberBadges()
+    {
+        for (var i = 0; i < _visible.Count; i++)
+        {
+            if (!_badges.TryGetValue(_visible[i], out var text)) continue;
+
+            text.Text = (i + 1).ToString();
+            if (text.Parent is Border badge)
+                badge.Visibility = _showNumbers ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        foreach (var (card, text) in _badges)
+        {
+            if (_visible.Contains(card)) continue;
+            if (text.Parent is Border badge) badge.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private Border BuildCard(ClipRecord clip)
     {
         var text = new TextBlock
@@ -353,6 +415,32 @@ public partial class PanelWindow : Window
         var content = new Grid();
         content.Children.Add(stack);
 
+        var badgeText = new TextBlock
+        {
+            Text = "",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = System.Windows.Media.Brushes.White,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var badge = new Border
+        {
+            Width = 20,
+            Height = 20,
+            CornerRadius = new CornerRadius(10),
+            Background = PinBar,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -4, -4, 0),
+            Visibility = Visibility.Collapsed,
+            Child = badgeText,
+            IsHitTestVisible = false
+        };
+
+        content.Children.Add(badge);
+
         if (clip.Pinned)
         {
             content.Children.Add(new Border
@@ -381,6 +469,8 @@ public partial class PanelWindow : Window
             ToolTip = clip.Preview.Length > 120 ? clip.Preview : null
         };
 
+        _badges[card] = badgeText;
+
         card.MouseLeftButtonDown += (_, e) => e.Handled = true;
         card.MouseLeftButtonUp += (_, e) =>
         {
@@ -388,7 +478,57 @@ public partial class PanelWindow : Window
             CardActivated?.Invoke(clip, true);
         };
 
+        card.ContextMenu = BuildCardMenu(clip);
         return card;
+    }
+
+    /// <summary>
+    /// 右键菜单：固定 / 删除。比 Ctrl+P 更容易被发现——键盘操作要求面板先有焦点，
+    /// 而面板默认不抢焦点，所以右键是更顺手的入口。
+    /// </summary>
+    private ContextMenu BuildCardMenu(ClipRecord clip)
+    {
+        var menu = new ContextMenu
+        {
+            FontSize = 13,
+            Padding = new Thickness(4)
+        };
+
+        menu.Opened += (_, _) => _menuOpen = true;
+        menu.Closed += (_, _) => _menuOpen = false;
+
+        var pinItem = new MenuItem
+        {
+            Header = clip.Pinned ? "取消固定" : "添加到固定",
+            Padding = new Thickness(10, 6, 24, 6)
+        };
+        pinItem.Click += (_, _) => PinToggled?.Invoke(clip);
+        menu.Items.Add(pinItem);
+
+        var deleteItem = new MenuItem
+        {
+            Header = "删除",
+            Padding = new Thickness(10, 6, 24, 6)
+        };
+        deleteItem.Click += (_, _) => DeleteByRecord(clip);
+        menu.Items.Add(deleteItem);
+
+        return menu;
+    }
+
+    /// <summary>右键删除：先把这条设为选中，再走统一的删除流程（保留 3 秒撤销）。</summary>
+    private void DeleteByRecord(ClipRecord clip)
+    {
+        for (var i = 0; i < _visible.Count; i++)
+        {
+            var entry = _cards.FirstOrDefault(c => c.Card == _visible[i]);
+            if (entry.Record is null || entry.Record.Id != clip.Id) continue;
+
+            _inCards = true;
+            _selected = i;
+            DeleteSelected();
+            return;
+        }
     }
 
     private static Border BuildEmptyCard(string hint) => new()

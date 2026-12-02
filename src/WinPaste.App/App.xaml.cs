@@ -21,6 +21,7 @@ public partial class App : System.Windows.Application
     private HwndSource? _hwndSource;
     private ClipService? _clips;
     private MouseClickWatcher? _mouseWatcher;
+    private KeyboardWatcher? _keyboardWatcher;
     private AppSettings _settings = new();
     private HotkeyPreset _currentPreset = HotkeyPresets.Default;
     private IntPtr _targetHwnd;
@@ -56,6 +57,7 @@ public partial class App : System.Windows.Application
             StartShowListener();
             CreatePanel();
             StartOutsideClickWatcher();
+            StartKeyboardWatcher();
             CreateTray();
             RegisterHotkey();
             StartClipboardCapture();
@@ -394,9 +396,51 @@ public partial class App : System.Windows.Application
         Log.Info("全局鼠标钩子已安装。");
     }
 
+    /// <summary>
+    /// 键盘钩子只为两件事：单按 Alt 显示序号、Alt+数字直接粘贴。
+    /// 面板不抢焦点，普通按键到不了它，只能从系统层面看。
+    /// </summary>
+    private void StartKeyboardWatcher()
+    {
+        _keyboardWatcher = new KeyboardWatcher();
+        if (!_keyboardWatcher.IsActive)
+        {
+            Log.Error("全局键盘钩子安装失败，Alt 序号功能不可用。");
+            return;
+        }
+
+        _keyboardWatcher.AltTapped += OnAltTapped;
+        _keyboardWatcher.AltDigit += OnAltDigit;
+        Log.Info("全局键盘钩子已安装。");
+    }
+
+    private void OnAltTapped()
+    {
+        if (_panel is null || !_panel.IsVisible) return;
+
+        _panel.ToggleNumbers();
+        Log.Info(_panel.NumbersVisible ? "序号已显示" : "序号已隐藏");
+    }
+
+    private bool OnAltDigit(int index)
+    {
+        if (_panel is null || !_panel.IsVisible) return false;
+        if (!_panel.NumbersVisible) return false; // 没显示序号时不拦截数字键
+
+        var panel = _panel;
+
+        // 钩子回调必须立刻返回，否则整个系统的输入都会变卡
+        Dispatcher.BeginInvoke(new Action(() => panel.PasteByIndex(index)));
+        return true;
+    }
+
     private void OnGlobalLeftClick(int x, int y)
     {
         if (_panel is null || !_panel.IsVisible) return;
+
+        // 右键菜单弹出时，它的落点在面板矩形之外；不跳过就会在点菜单项时把面板关掉
+        if (_panel.IsMenuOpen) return;
+
         if (_hwnd == IntPtr.Zero) return;
         if (!NativeMethods.GetWindowRect(_hwnd, out var rect)) return;
 
@@ -466,6 +510,7 @@ public partial class App : System.Windows.Application
 
     private void HidePanel()
     {
+        _panel?.HideNumbers();
         _panel?.Hide();
     }
 
@@ -538,6 +583,7 @@ public partial class App : System.Windows.Application
 
         _tray?.Dispose();
         _mouseWatcher?.Dispose();
+        _keyboardWatcher?.Dispose();
         _clips?.Dispose();
 
         try
