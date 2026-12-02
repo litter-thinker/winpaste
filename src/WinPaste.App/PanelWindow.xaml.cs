@@ -79,13 +79,14 @@ public partial class PanelWindow : Window
     /// </summary>
     private void BuildPlaceholderCards()
     {
-        for (var i = 0; i < 5; i++)
+        // 铺满一行，且高度撑满可用空间，避免宽屏上显得空。
+        for (var i = 0; i < 12; i++)
         {
             var card = new Border
             {
                 Width = 176,
-                Height = 140,
                 Margin = new Thickness(0, 0, 12, 0),
+                VerticalAlignment = VerticalAlignment.Stretch,
                 CornerRadius = new CornerRadius(10),
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFA, 0xFA, 0xFB)),
                 BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE8, 0xEA, 0xED)),
