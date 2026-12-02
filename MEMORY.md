@@ -6,7 +6,8 @@
 ## 项目身份
 
 - **产品名**：WinPaste（Windows 剪贴板管理器）
-- **工作空间**：OnePaste
+- **项目目录**：`D:\WorkBuddySpaces\OnePaste` —— 唯一副本，禁止在别处再建一份
+- **仓库**：已 `git init`，两个提交；`dist\` 有可运行 exe
 - **对标**：macOS 的 Paste，但刻意做减法
 - **性质**：个人兴趣 + GitHub 开源，非商业，不做授权验证
 - **需求方**：马进虎（称呼「进虎」），数学硕士，会 Python/MATLAB，**不写 C#**，判断标准只有「用起来舒不舒服」

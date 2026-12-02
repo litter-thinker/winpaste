@@ -2,7 +2,9 @@
 
 Windows 上的剪贴板管理器。对标 macOS 的 Paste，但只做必要的功能，把基础体验做扎实。
 
-**产品名**：WinPaste ｜ **工作空间**：OnePaste ｜ **许可**：MIT（待定）
+**产品名**：WinPaste ｜ **目录**：`D:\WorkBuddySpaces\OnePaste` ｜ **许可**：MIT（待定）
+
+> 这是**唯一的项目目录**。任何 AI 接手都写这里，不要在其他位置新建副本。
 
 ---
 
