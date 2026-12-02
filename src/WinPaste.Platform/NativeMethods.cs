@@ -170,4 +170,61 @@ public static class NativeMethods
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    public const int SW_RESTORE = 9;
+
+    /// <summary>
+    /// 强行把前台交给目标窗口。
+    /// Windows 默认禁止后台进程抢前台（前台锁），必须临时把自己的输入队列附加到对方线程上才放行。
+    /// 这是「点击卡片后粘贴不上去」的根因。
+    /// </summary>
+    public static bool ForceForeground(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        if (GetForegroundWindow() == hwnd) return true;
+        if (!IsWindow(hwnd)) return false;
+
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+
+        var selfThread = GetCurrentThreadId();
+        var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        var targetThread = GetWindowThreadProcessId(hwnd, out _);
+
+        var attachedForeground = false;
+        var attachedTarget = false;
+
+        try
+        {
+            if (foregroundThread != 0 && foregroundThread != selfThread)
+                attachedForeground = AttachThreadInput(selfThread, foregroundThread, true);
+
+            if (targetThread != 0 && targetThread != selfThread && targetThread != foregroundThread)
+                attachedTarget = AttachThreadInput(selfThread, targetThread, true);
+
+            return SetForegroundWindow(hwnd);
+        }
+        finally
+        {
+            if (attachedTarget) AttachThreadInput(selfThread, targetThread, false);
+            if (attachedForeground) AttachThreadInput(selfThread, foregroundThread, false);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindow(IntPtr hWnd);
 }

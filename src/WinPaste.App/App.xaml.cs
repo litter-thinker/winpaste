@@ -252,20 +252,35 @@ public partial class App : System.Windows.Application
         if (!_clips.CopyToClipboard(clip)) return;
 
         var target = _targetHwnd;
+        Log.Info($"回填 #{clip.Id}（{clip.CharCount} 字），自动粘贴={paste}，目标窗口 0x{target.ToInt64():X}");
+
+        if (!paste || !_settings.PasteOnEnter || target == IntPtr.Zero)
+        {
+            HidePanel();
+            return;
+        }
+
+        // 关键顺序：此刻我们刚被点击激活、还是前台，先把前台交还给目标窗口，再隐藏自己。
+        // 反过来做的话，Hide() 之后我们已是后台进程，SetForegroundWindow 会被前台锁拒绝，
+        // 于是 Ctrl+V 发到不知哪里去——表现就是「点了不粘」。
+        var restored = NativeMethods.ForceForeground(target);
         HidePanel();
-        Log.Info($"回填 #{clip.Id}（{clip.CharCount} 字），自动粘贴={paste}");
+        Log.Info($"前台已交还: {restored}");
 
-        if (!paste || !_settings.PasteOnEnter || target == IntPtr.Zero) return;
-
-        // 给面板消失和窗口激活留出时间，再补一次 Ctrl+V
         Task.Run(() =>
         {
             try
             {
-                Thread.Sleep(80);
-                NativeMethods.SetForegroundWindow(target);
                 Thread.Sleep(60);
+
+                if (!restored)
+                {
+                    NativeMethods.ForceForeground(target);
+                    Thread.Sleep(60);
+                }
+
                 NativeMethods.SendCtrlV();
+                Log.Info("已发送 Ctrl+V");
             }
             catch (Exception ex)
             {
