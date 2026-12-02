@@ -8,6 +8,29 @@ public static class WindowPlacer
 {
     private const int Gap = 8;
 
+    /// <summary>
+    /// 底部停靠：贴住鼠标所在显示器的屏幕底部，宽度占满，高度取工作区的 25%。
+    /// 返回物理像素。
+    /// </summary>
+    public static (int X, int Y, int Width, int Height) BottomDock(int heightPercent = 25)
+    {
+        var cursor = new POINT();
+        var hasCursor = NativeMethods.GetCursorPos(out cursor);
+
+        var monitor = hasCursor
+            ? NativeMethods.MonitorFromPoint(cursor, NativeMethods.MONITOR_DEFAULTTONEAREST)
+            : NativeMethods.MonitorFromPoint(new POINT { X = 0, Y = 0 }, NativeMethods.MONITOR_DEFAULTTOPRIMARY);
+
+        var info = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
+        if (monitor == IntPtr.Zero || !NativeMethods.GetMonitorInfo(monitor, ref info))
+            return (0, 800, 1280, 240);
+
+        var work = info.rcWork;
+        var height = Math.Max(180, work.Height * heightPercent / 100);
+
+        return (work.Left, work.Bottom - height, work.Width, height);
+    }
+
     public static (int X, int Y) Place(RECT self)
     {
         var fg = NativeMethods.GetForegroundWindow();

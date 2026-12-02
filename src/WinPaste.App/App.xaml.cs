@@ -164,11 +164,12 @@ public partial class App : System.Windows.Application
             _panel.PrepareForShow();
             _panel.Opacity = 0;
             _panel.Show();
-            _panel.PositionNearForeground();
+            _panel.DockToBottom();
             _panel.Activate();
             NativeMethods.SetForegroundWindow(_panel.Handle);
             _panel.Opacity = 1;
             _panel.FocusSearch();
+            _panel.MarkShown();
 
             Log.Info($"面板显示耗时 {sw.Elapsed.TotalMilliseconds:F1} ms");
         }

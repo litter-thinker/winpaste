@@ -53,6 +53,9 @@ public static class NativeMethods
     public const uint MONITOR_DEFAULTTOPRIMARY = 1;
 
     [DllImport("user32.dll")]
+    public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
