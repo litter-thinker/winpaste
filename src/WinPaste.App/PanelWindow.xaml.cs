@@ -39,8 +39,13 @@ public partial class PanelWindow : Window
     private IReadOnlyList<ClipRecord> _clips = Array.Empty<ClipRecord>();
     private bool _showPinned;
 
-    /// <summary>用户点了某张卡片，参数是那条记录。</summary>
-    public event Action<ClipRecord>? CardActivated;
+    private readonly List<(Border Card, ClipRecord Record)> _cards = new();
+    private readonly List<Border> _visible = new();
+    private int _selected = -1;
+    private bool _inCards;
+
+    /// <summary>用户确认了某张卡片。paste=true 表示粘到前台窗口，false 表示只写回剪贴板。</summary>
+    public event Action<ClipRecord, bool>? CardActivated;
 
     public PanelWindow()
     {
@@ -142,18 +147,25 @@ public partial class PanelWindow : Window
     private void Render()
     {
         CardHost.Children.Clear();
+        _cards.Clear();
+        _visible.Clear();
+        _inCards = false;
 
         var items = _clips.Where(c => c.Pinned == _showPinned).ToList();
 
         if (items.Count == 0)
         {
             CardHost.Children.Add(BuildEmptyCard(
-                _showPinned ? "还没有固定的内容。\n把常用片段点右键固定到这里" : "复制点什么试试"));
+                _showPinned ? "还没有固定的内容。\n在历史里选中一张卡片，按 Ctrl+P 固定" : "复制点什么试试"));
         }
         else
         {
             foreach (var clip in items)
-                CardHost.Children.Add(BuildCard(clip));
+            {
+                var card = BuildCard(clip);
+                _cards.Add((card, clip));
+                CardHost.Children.Add(card);
+            }
         }
 
         ApplyFilter(SearchBox.Text);
@@ -163,18 +175,65 @@ public partial class PanelWindow : Window
     private void ApplyFilter(string keyword)
     {
         var k = (keyword ?? "").Trim();
+        _visible.Clear();
 
-        foreach (var child in CardHost.Children.OfType<Border>())
+        foreach (var (card, record) in _cards)
         {
-            if (child.Tag is not ClipRecord record)
-            {
-                child.Visibility = Visibility.Visible;
-                continue;
-            }
-
             var hit = k.Length == 0 ||
                       (record.Content?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false);
-            child.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
+
+            card.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
+            if (hit) _visible.Add(card);
+        }
+
+        _inCards = false;
+        _selected = -1;
+        UpdateSelectionVisual();
+    }
+
+    private void EnterCards(int index)
+    {
+        if (_visible.Count == 0) return;
+        _inCards = true;
+        _selected = Math.Clamp(index, 0, _visible.Count - 1);
+        UpdateSelectionVisual();
+    }
+
+    private void MoveSelection(int delta)
+    {
+        if (_visible.Count == 0) return;
+        _selected = Math.Clamp(_selected + delta, 0, _visible.Count - 1);
+        UpdateSelectionVisual();
+    }
+
+    private void ExitCards()
+    {
+        _inCards = false;
+        _selected = -1;
+        UpdateSelectionVisual();
+    }
+
+    private void UpdateSelectionVisual()
+    {
+        for (var i = 0; i < _visible.Count; i++)
+        {
+            var card = _visible[i];
+            var active = _inCards && i == _selected;
+            card.BorderBrush = active ? PinBar : CardBorder;
+            card.BorderThickness = new Thickness(active ? 2 : 1);
+        }
+
+        if (_inCards && _selected >= 0 && _selected < _visible.Count)
+            _visible[_selected].BringIntoView();
+    }
+
+    private ClipRecord? SelectedRecord
+    {
+        get
+        {
+            if (!_inCards || _selected < 0 || _selected >= _visible.Count) return null;
+            var card = _visible[_selected];
+            return _cards.FirstOrDefault(c => c.Card == card).Record;
         }
     }
 
@@ -235,7 +294,7 @@ public partial class PanelWindow : Window
             ToolTip = clip.Preview.Length > 120 ? clip.Preview : null
         };
 
-        card.MouseLeftButtonUp += (_, _) => CardActivated?.Invoke(clip);
+        card.MouseLeftButtonUp += (_, _) => CardActivated?.Invoke(clip, true);
         return card;
     }
 
@@ -283,6 +342,46 @@ public partial class PanelWindow : Window
             Hide();
             e.Handled = true;
             return;
+        }
+
+        // 焦点始终在搜索框，所以方向键先在这里拦：搜索框里 ←→ 是移动光标，
+        // 只有进入卡片行之后才改成「选卡片」。
+        if (!_inCards && e.Key == System.Windows.Input.Key.Down)
+        {
+            EnterCards(0);
+            e.Handled = true;
+            return;
+        }
+
+        if (_inCards)
+        {
+            switch (e.Key)
+            {
+                case System.Windows.Input.Key.Left:
+                    MoveSelection(-1);
+                    e.Handled = true;
+                    return;
+                case System.Windows.Input.Key.Right:
+                    MoveSelection(1);
+                    e.Handled = true;
+                    return;
+                case System.Windows.Input.Key.Up:
+                    ExitCards();
+                    e.Handled = true;
+                    return;
+                case System.Windows.Input.Key.Enter:
+                {
+                    var clip = SelectedRecord;
+                    if (clip is not null)
+                    {
+                        var paste = (Keyboard.Modifiers & ModifierKeys.Control) == 0;
+                        Hide();
+                        CardActivated?.Invoke(clip, paste);
+                    }
+                    e.Handled = true;
+                    return;
+                }
+            }
         }
 
         base.OnPreviewKeyDown(e);

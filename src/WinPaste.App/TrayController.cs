@@ -1,21 +1,59 @@
 using System.Drawing;
+using WinPaste.Platform;
 using Forms = System.Windows.Forms;
 
 namespace WinPaste.App;
 
 /// <summary>
-/// 托盘图标与右键菜单。首版只给「打开面板」与「退出」，
-/// 暂停收录 / 设置在阶段 6、设置页在阶段 4 之后补上，不摆死链接。
+/// 托盘图标与右键菜单：打开面板 / 快捷键切换 / 暂停收录 / 退出。
 /// </summary>
 public sealed class TrayController : IDisposable
 {
     private readonly Forms.NotifyIcon _icon;
     private readonly Forms.ContextMenuStrip _menu;
+    private readonly Dictionary<string, Forms.ToolStripMenuItem> _hotkeyItems = new();
+    private readonly Forms.ToolStripMenuItem _pauseItem;
+    private bool _paused;
 
-    public TrayController(Action onOpen, Action onExit)
+    public TrayController(
+        Action onOpen,
+        Action onExit,
+        IReadOnlyList<HotkeyPreset> hotkeyPresets,
+        string currentHotkeyId,
+        Action<string> onHotkeyPicked,
+        Action<bool> onPauseToggled)
     {
         _menu = new Forms.ContextMenuStrip();
+
         _menu.Items.Add("打开面板", null, (_, _) => onOpen());
+
+        var hotkeyMenu = new Forms.ToolStripMenuItem("快捷键");
+        foreach (var preset in hotkeyPresets)
+        {
+            var item = new Forms.ToolStripMenuItem(preset.Display)
+            {
+                Checked = preset.Id == currentHotkeyId,
+                CheckOnClick = false,
+                Tag = preset.Id
+            };
+            item.Click += (_, _) => onHotkeyPicked(preset.Id);
+            _hotkeyItems[preset.Id] = item;
+            hotkeyMenu.DropDownItems.Add(item);
+        }
+
+        _menu.Items.Add(hotkeyMenu);
+
+        _pauseItem = new Forms.ToolStripMenuItem("暂停收录");
+        _pauseItem.Click += (_, _) =>
+        {
+            _paused = !_paused;
+            _pauseItem.Checked = _paused;
+            _pauseItem.Text = _paused ? "恢复收录" : "暂停收录";
+            _icon.Text = _paused ? "WinPaste（已暂停）" : "WinPaste";
+            onPauseToggled(_paused);
+        };
+        _menu.Items.Add(_pauseItem);
+
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add("退出", null, (_, _) => onExit());
 
@@ -31,6 +69,12 @@ public sealed class TrayController : IDisposable
         {
             if (e.Button == Forms.MouseButtons.Left) onOpen();
         };
+    }
+
+    public void UpdateHotkeyChecks(string activeId)
+    {
+        foreach (var (id, item) in _hotkeyItems)
+            item.Checked = id == activeId;
     }
 
     /// <summary>

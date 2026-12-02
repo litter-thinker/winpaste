@@ -30,6 +30,9 @@ public sealed class ClipService : IDisposable
 
     public IReadOnlyList<ClipRecord> Snapshot() => _cache;
 
+    /// <summary>暂停时不收录，但已有内容仍可查看和复制。</summary>
+    public bool Paused { get; set; }
+
     /// <summary>我们刚往剪贴板里写过东西时调用，避免把自己的写入再收录一遍。</summary>
     public void SuppressSelfWrite(int milliseconds = 500)
         => Interlocked.Exchange(ref _suppressUntil, Environment.TickCount64 + milliseconds);
@@ -37,6 +40,7 @@ public sealed class ClipService : IDisposable
     /// <summary>收到 WM_CLIPBOARDUPDATE 时调用。立即返回，实际处理在后台。</summary>
     public void OnClipboardChanged()
     {
+        if (Paused) return;
         if (Environment.TickCount64 < Interlocked.Read(ref _suppressUntil)) return;
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return;
 

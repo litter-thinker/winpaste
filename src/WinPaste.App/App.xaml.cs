@@ -20,6 +20,9 @@ public partial class App : System.Windows.Application
     private HotkeyManager? _hotkey;
     private HwndSource? _hwndSource;
     private ClipService? _clips;
+    private AppSettings _settings = new();
+    private HotkeyPreset _currentPreset = HotkeyPresets.Default;
+    private IntPtr _targetHwnd;
     private IntPtr _hwnd;
     private bool _isExiting;
 
@@ -38,6 +41,7 @@ public partial class App : System.Windows.Application
         {
             AppPaths.Ensure();
             Log.Init(AppPaths.LogsDir);
+            _settings = AppSettings.Load(AppPaths.SettingsPath);
 
             _mutex = new Mutex(true, MutexName, out var isFirstInstance);
             if (!isFirstInstance)
@@ -58,7 +62,7 @@ public partial class App : System.Windows.Application
 
             // 首次启动必须让用户看见东西。托盘程序静默启动，用户会以为它没打开。
             ShowPanel();
-            _tray?.Notify("WinPaste 已启动", "按 Ctrl+Shift+V 随时打开面板；右键托盘图标可退出。");
+            _tray?.Notify("WinPaste 已启动", $"按 {_currentPreset.Display} 随时打开面板；右键托盘图标可换快捷键或退出。");
         }
         catch (Exception ex)
         {
@@ -114,7 +118,15 @@ public partial class App : System.Windows.Application
 
     private void CreateTray()
     {
-        _tray = new TrayController(ShowPanel, ExitApplication);
+        _currentPreset = HotkeyPresets.Get(_settings.HotkeyId);
+
+        _tray = new TrayController(
+            ShowPanel,
+            ExitApplication,
+            HotkeyPresets.All,
+            _currentPreset.Id,
+            ApplyHotkey,
+            OnPauseToggled);
     }
 
     private void RegisterHotkey()
@@ -123,20 +135,71 @@ public partial class App : System.Windows.Application
         _hwndSource?.AddHook(WndProc);
 
         _hotkey = new HotkeyManager(_hwnd, HotkeyId);
-        if (_hotkey.RegisterDefault())
+
+        // 用户选的键可能被别的程序占了，依次回退，确保总有一个能用。
+        var candidates = new List<HotkeyPreset> { _currentPreset };
+        candidates.AddRange(HotkeyPresets.All.Where(p => p.Id != _currentPreset.Id));
+
+        foreach (var preset in candidates)
         {
-            Log.Info("全局热键 Ctrl+Shift+V 注册成功。");
+            if (!_hotkey.Register(preset.Modifiers | NativeMethods.MOD_NOREPEAT, preset.VirtualKey))
+                continue;
+
+            if (preset.Id != _currentPreset.Id)
+            {
+                Log.Error($"快捷键 {_currentPreset.Display} 被占用，回退到 {preset.Display}。");
+                _currentPreset = preset;
+                _settings.HotkeyId = preset.Id;
+                _settings.Save(AppPaths.SettingsPath);
+                _tray?.UpdateHotkeyChecks(preset.Id);
+            }
+
+            Log.Info($"全局热键 {_currentPreset.Display} 注册成功。");
             return;
         }
 
-        Log.Error("全局热键 Ctrl+Shift+V 注册失败，可能被其他程序占用。");
+        Log.Error("所有候选快捷键都注册失败。");
         System.Windows.MessageBox.Show(
-            "快捷键 Ctrl+Shift+V 已被其他程序占用。\n\n" +
-            "WinPaste 仍在托盘中运行，可以从托盘图标打开面板。\n" +
-            "快捷键修改将在后续版本提供。",
+            "所有候选快捷键都被其他程序占用，WinPaste 无法通过键盘唤起。\n\n" +
+            "仍可从托盘图标打开面板，并在托盘右键菜单里换一个快捷键。",
             "WinPaste",
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
+    }
+
+    /// <summary>从托盘菜单切换快捷键。失败则回滚到原来的键，不给用户留一个按了没反应的设置。</summary>
+    private void ApplyHotkey(string id)
+    {
+        if (_hotkey is null) return;
+
+        var previous = _currentPreset;
+        var preset = HotkeyPresets.Get(id);
+        if (preset.Id == previous.Id) return;
+
+        if (!_hotkey.Register(preset.Modifiers | NativeMethods.MOD_NOREPEAT, preset.VirtualKey))
+        {
+            Log.Error($"快捷键 {preset.Display} 注册失败，回滚到 {previous.Display}。");
+            _hotkey.Register(previous.Modifiers | NativeMethods.MOD_NOREPEAT, previous.VirtualKey);
+            _tray?.UpdateHotkeyChecks(previous.Id);
+            _tray?.Notify("切换失败", $"{preset.Display} 已被其他程序占用，仍使用 {previous.Display}。");
+            return;
+        }
+
+        _currentPreset = preset;
+        _settings.HotkeyId = preset.Id;
+        _settings.Save(AppPaths.SettingsPath);
+        _tray?.UpdateHotkeyChecks(preset.Id);
+
+        Log.Info($"快捷键已改为 {preset.Display}");
+        _tray?.Notify("快捷键已更改", $"现在按 {preset.Display} 打开面板。");
+    }
+
+    private void OnPauseToggled(bool paused)
+    {
+        if (_clips is not null) _clips.Paused = paused;
+        Log.Info(paused ? "已暂停收录" : "已恢复收录");
+
+        if (paused) HidePanel();
     }
 
     /// <summary>接上剪贴板监听。消息驱动，不轮询。</summary>
@@ -178,17 +241,32 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void OnCardActivated(ClipRecord clip)
+    private void OnCardActivated(ClipRecord clip, bool paste)
     {
         if (_clips is null) return;
+        if (!_clips.CopyToClipboard(clip)) return;
 
-        if (_clips.CopyToClipboard(clip))
+        var target = _targetHwnd;
+        HidePanel();
+        Log.Info($"回填 #{clip.Id}（{clip.CharCount} 字），自动粘贴={paste}");
+
+        if (!paste || !_settings.PasteOnEnter || target == IntPtr.Zero) return;
+
+        // 给面板消失和窗口激活留出时间，再补一次 Ctrl+V
+        Task.Run(() =>
         {
-            Log.Info($"已复制到剪贴板: #{clip.Id} {clip.CharCount} 字");
-
-            // 阶段 3 会在这里补上「自动 Ctrl+V 粘贴到前台窗口」
-            HidePanel();
-        }
+            try
+            {
+                Thread.Sleep(80);
+                NativeMethods.SetForegroundWindow(target);
+                Thread.Sleep(60);
+                NativeMethods.SendCtrlV();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("自动粘贴失败", ex);
+            }
+        });
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -223,6 +301,10 @@ public partial class App : System.Windows.Application
 
         try
         {
+            // 记下唤起前的窗口，回车粘贴要还给它
+            var foreground = NativeMethods.GetForegroundWindow();
+            if (foreground != IntPtr.Zero && foreground != _hwnd) _targetHwnd = foreground;
+
             _panel.SetClips(_clips?.Snapshot() ?? Array.Empty<ClipRecord>());
             _panel.PrepareForShow();
             _panel.Opacity = 0;
