@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+publish/
+publish-*/
+*.user
+*.suo
+.vs/
+.idea/
+*.log

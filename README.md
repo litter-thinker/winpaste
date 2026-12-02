@@ -1,0 +1,78 @@
+# WinPaste
+
+Windows 上的剪贴板管理器。对标 macOS 的 Paste，但只做必要的功能，把基础体验做扎实。
+
+**产品名**：WinPaste ｜ **工作空间**：OnePaste ｜ **许可**：MIT（待定）
+
+---
+
+## 一句话定位
+
+常驻托盘，快捷键唤起，能搜、能固定。不做云同步，不做账号，不做富文本。
+
+## 当前状态
+
+| 项目 | 值 |
+| --- | --- |
+| 阶段 | **阶段 1 已交付，待验收手感** |
+| 已实现 | 托盘常驻、`Ctrl+Shift+V` 唤起、空面板跟随焦点窗口、单实例、日志 |
+| 未实现 | 剪贴板收录、搜索、粘贴、固定区、图片、设置、开机自启 |
+| 实测 | 唤起 **50.3 ms** ／ 私有内存 **51.8 MB** ／ 下载包 **58 MB** |
+| 可直接运行 | `dist\WinPaste.exe`（双击，无需安装 .NET） |
+
+## 新接手的人（或 AI）从这里开始
+
+按顺序读，不要跳：
+
+1. `docs/00-项目章程.md` — 搞清边界，尤其「明确不做」那一节
+2. `docs/01-需求规格.md` — 要做什么，附录有需求方原话（勿改写）
+3. `docs/02-技术方案.md` — 怎么实现，重点看「关键实现要点」
+4. `docs/03-数据模型.md` — 存储结构，改代码前必读
+5. `docs/05-开发路线图.md` — 现在走到哪、下一步做什么
+6. `docs/06-AI协作指南.md` — **动手前必读**，里面有硬约束
+
+## 文档目录
+
+```
+OnePaste/
+├── README.md                 本文件：入口与现状
+├── MEMORY.md                 长期记忆：跨会话的关键约定
+├── docs/
+│   ├── 00-项目章程.md         为什么做、做到哪、不做什么
+│   ├── 01-需求规格.md         功能清单 + 验收标准 + 用户原话
+│   ├── 02-技术方案.md         选型理由、架构、关键 API
+│   ├── 03-数据模型.md         表结构、去重与淘汰规则
+│   ├── 04-交互设计.md         面板布局、键位、状态机
+│   ├── 05-开发路线图.md       七阶段与验收，含进度
+│   ├── 06-AI协作指南.md       给后续 AI 的交接说明
+│   └── 07-决策记录.md         ADR：每个选择为什么
+└── src/                      代码（阶段 1 起创建）
+```
+
+## 快速启动
+
+**直接用**：双击 `dist\WinPaste.exe`，托盘出现图标；在任意窗口按 `Ctrl+Shift+V`。
+
+**从源码构建**（需要 .NET 8 SDK；本机已装在 `C:\Users\goodl\.dotnet`）：
+
+```bash
+export DOTNET_ROOT="C:\\Users\\goodl\\.dotnet"
+export PATH="/c/Users/goodl/.dotnet:$PATH"
+
+# 开发运行
+dotnet build src/WinPaste.App/WinPaste.App.csproj -c Release
+
+# 出单文件 exe（139 MB，双击即用，私有内存 52 MB）
+dotnet publish src/WinPaste.App/WinPaste.App.csproj -c Release -r win-x64 \
+  --self-contained true -p:PublishSingleFile=true \
+  -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:EnableCompressionInSingleFile=false -p:DebugType=none -o dist
+```
+
+> 注意：**不要**打开 `EnableCompressionInSingleFile`。体积从 139 MB 降到 63 MB，但私有内存从 52 MB 涨到 120 MB（实测，见 ADR-009）。
+
+日志在 `%LOCALAPPDATA%\WinPaste\logs\app.log`，每次唤起都会记一条耗时，方便持续盯性能。
+
+## 给需求方的一句话
+
+你不用看代码。每阶段我给你一个能双击运行的 exe，你用几分钟，告诉我「哪里卡、哪里丑、哪里不顺手」，我用你的话改。

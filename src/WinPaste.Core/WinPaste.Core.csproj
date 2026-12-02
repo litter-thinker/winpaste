@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>WinPaste.Core</RootNamespace>
+    <AssemblyName>WinPaste.Core</AssemblyName>
+  </PropertyGroup>
+
+</Project>
