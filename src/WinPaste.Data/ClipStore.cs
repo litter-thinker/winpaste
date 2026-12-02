@@ -128,6 +128,44 @@ public sealed class ClipStore : IDisposable
         return list;
     }
 
+    /// <summary>手动写入一条便签，默认即为固定状态（不会被淘汰）。</summary>
+    public long AddNote(string raw)
+    {
+        var text = Normalize(raw);
+        if (text.Length == 0) return 0;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        // 内容已存在：直接置为固定并置顶，不重复插入
+        using var find = _conn.CreateCommand();
+        find.CommandText = "SELECT id FROM clips WHERE hash = $h LIMIT 1;";
+        find.Parameters.AddWithValue("$h", Hash(text));
+        var existing = find.ExecuteScalar();
+
+        if (existing is not null and not DBNull)
+        {
+            var id = Convert.ToInt64(existing);
+            using var bump = _conn.CreateCommand();
+            bump.CommandText = "UPDATE clips SET pinned = 1, used_at = $now WHERE id = $id;";
+            bump.Parameters.AddWithValue("$now", now);
+            bump.Parameters.AddWithValue("$id", id);
+            bump.ExecuteNonQuery();
+            return id;
+        }
+
+        using var insert = _conn.CreateCommand();
+        insert.CommandText = """
+                             INSERT INTO clips (kind, content, hash, pinned, created_at, used_at, hit_count, char_count, source_app)
+                             VALUES ('text', $c, $h, 1, $now, $now, 1, $len, NULL);
+                             SELECT last_insert_rowid();
+                             """;
+        insert.Parameters.AddWithValue("$c", text);
+        insert.Parameters.AddWithValue("$h", Hash(text));
+        insert.Parameters.AddWithValue("$now", now);
+        insert.Parameters.AddWithValue("$len", text.Length);
+        return Convert.ToInt64(insert.ExecuteScalar());
+    }
+
     public void SetPinned(long id, bool pinned)
     {
         using var cmd = _conn.CreateCommand();

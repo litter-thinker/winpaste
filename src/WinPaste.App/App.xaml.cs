@@ -59,6 +59,7 @@ public partial class App : System.Windows.Application
             CreateTray();
             RegisterHotkey();
             StartClipboardCapture();
+            SyncAutoStart();
 
             Log.Info("初始化完成。");
 
@@ -124,11 +125,14 @@ public partial class App : System.Windows.Application
 
         _tray = new TrayController(
             ShowPanel,
+            OpenNoteWindow,
             ExitApplication,
             HotkeyPresets.All,
             _currentPreset.Id,
             ApplyHotkey,
-            OnPauseToggled);
+            OnPauseToggled,
+            _settings.AutoStart,
+            OnAutoStartToggled);
     }
 
     private void RegisterHotkey()
@@ -220,6 +224,7 @@ public partial class App : System.Windows.Application
         _panel.PinToggled += OnPinToggled;
         _panel.DeleteRequested += OnDeleteRequested;
         _panel.UndoRequested += OnUndoDelete;
+        _panel.NoteRequested += OpenNoteWindow;
         RefreshPanel();
         Log.Info($"剪贴板监听已启动，已有 {_clips.Snapshot().Count} 条记录。");
     }
@@ -289,8 +294,43 @@ public partial class App : System.Windows.Application
         });
     }
 
-    private void OnPinToggled(ClipRecord clip)
+    /// <summary>把设置里的开机自启同步到注册表。启动时跑一次，开关时跑一次。</summary>
+    private void SyncAutoStart()
     {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe)) return;
+
+        var ok = StartupRegistrar.Set(_settings.AutoStart, exe);
+        Log.Info($"开机自启 {(_settings.AutoStart ? "开启" : "关闭")}，写入注册表{(ok ? "成功" : "失败")}。");
+    }
+
+    private void OnAutoStartToggled(bool enabled)
+    {
+        _settings.AutoStart = enabled;
+        _settings.Save(AppPaths.SettingsPath);
+        SyncAutoStart();
+        _tray?.Notify("开机自启", enabled ? "已开启，下次开机自动运行" : "已关闭");
+    }
+
+    /// <summary>打开手写便签窗口。保存后直接入库并固定。</summary>
+    private void OpenNoteWindow()
+    {
+        if (_clips is null) return;
+        if (Dispatcher.HasShutdownStarted) return;
+
+        HidePanel();
+
+        var editor = new NoteWindow();
+        var saved = editor.ShowDialog();
+
+        if (saved == true && !string.IsNullOrWhiteSpace(editor.Result))
+        {
+            _clips.AddNote(editor.Result);
+            Log.Info($"新增便签 {editor.Result.Length} 字");
+        }
+    }
+
+    private void OnPinToggled(ClipRecord clip)    {
         if (_clips is null) return;
 
         var wasPinned = clip.Pinned;

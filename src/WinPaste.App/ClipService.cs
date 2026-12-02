@@ -120,8 +120,19 @@ public sealed class ClipService : IDisposable
         return true;
     }
 
-    public void TogglePin(ClipRecord clip)
+    /// <summary>手写便签：直接入库并固定，不参与 LRU 淘汰。</summary>
+    public void AddNote(string text)
     {
+        lock (_writeGate)
+        {
+            if (_store.AddNote(text) == 0) return;
+            _cache = _store.All();
+        }
+
+        Changed?.Invoke();
+    }
+
+    public void TogglePin(ClipRecord clip)    {
         lock (_writeGate)
         {
             _store.SetPinned(clip.Id, !clip.Pinned);

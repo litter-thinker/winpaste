@@ -17,15 +17,19 @@ public sealed class TrayController : IDisposable
 
     public TrayController(
         Action onOpen,
+        Action onNewNote,
         Action onExit,
         IReadOnlyList<HotkeyPreset> hotkeyPresets,
         string currentHotkeyId,
         Action<string> onHotkeyPicked,
-        Action<bool> onPauseToggled)
+        Action<bool> onPauseToggled,
+        bool autoStartEnabled,
+        Action<bool> onAutoStartToggled)
     {
         _menu = new Forms.ContextMenuStrip();
 
         _menu.Items.Add("打开面板", null, (_, _) => onOpen());
+        _menu.Items.Add("写一条便签", null, (_, _) => onNewNote());
 
         var hotkeyMenu = new Forms.ToolStripMenuItem("快捷键");
         foreach (var preset in hotkeyPresets)
@@ -53,6 +57,18 @@ public sealed class TrayController : IDisposable
             onPauseToggled(_paused);
         };
         _menu.Items.Add(_pauseItem);
+
+        var autoStartItem = new Forms.ToolStripMenuItem("开机自启")
+        {
+            Checked = autoStartEnabled,
+            CheckOnClick = false
+        };
+        autoStartItem.Click += (_, _) =>
+        {
+            autoStartItem.Checked = !autoStartItem.Checked;
+            onAutoStartToggled(autoStartItem.Checked);
+        };
+        _menu.Items.Add(autoStartItem);
 
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add("退出", null, (_, _) => onExit());

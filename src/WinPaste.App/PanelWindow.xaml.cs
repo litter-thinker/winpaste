@@ -56,6 +56,9 @@ public partial class PanelWindow : Window
     /// <summary>用户按 Ctrl+Z 撤销删除。</summary>
     public event Action? UndoRequested;
 
+    /// <summary>用户要求写一条便签（Ctrl+N）。</summary>
+    public event Action? NoteRequested;
+
     private readonly System.Windows.Threading.DispatcherTimer _toastTimer = new();
 
     public PanelWindow()
@@ -444,11 +447,22 @@ public partial class PanelWindow : Window
         }
 
         // 撤销删除要在任何时候都能按，不限于卡片行模式
-        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && e.Key == System.Windows.Input.Key.Z)
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
-            UndoRequested?.Invoke();
-            e.Handled = true;
-            return;
+            if (e.Key == System.Windows.Input.Key.Z)
+            {
+                UndoRequested?.Invoke();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == System.Windows.Input.Key.N)
+            {
+                Hide();
+                NoteRequested?.Invoke();
+                e.Handled = true;
+                return;
+            }
         }
 
         if (_inCards)

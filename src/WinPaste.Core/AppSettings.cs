@@ -12,6 +12,9 @@ public sealed class AppSettings
     /// <summary>选中卡片后是否自动补一次 Ctrl+V，粘到刚才那个窗口里。</summary>
     public bool PasteOnEnter { get; set; } = true;
 
+    /// <summary>开机自启。</summary>
+    public bool AutoStart { get; set; } = true;
+
     public static AppSettings Load(string path)
     {
         try
