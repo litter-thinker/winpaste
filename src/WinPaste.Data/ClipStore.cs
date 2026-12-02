@@ -1,0 +1,196 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
+
+namespace WinPaste.Data;
+
+/// <summary>
+/// clips 表的读写。单连接长持有，桌面单进程场景足够。
+/// 所有方法都是同步的，调用方负责放到后台线程。
+/// </summary>
+public sealed class ClipStore : IDisposable
+{
+    private readonly SqliteConnection _conn;
+
+    public ClipStore(string dbPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+
+        _conn = new SqliteConnection($"Data Source={dbPath}");
+        _conn.Open();
+
+        Exec("PRAGMA journal_mode=WAL;");
+        Exec("PRAGMA synchronous=NORMAL;");
+        InitSchema();
+    }
+
+    private void InitSchema()
+    {
+        Exec("""
+             CREATE TABLE IF NOT EXISTS clips (
+                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                 kind        TEXT    NOT NULL CHECK (kind IN ('text','image')),
+                 content     TEXT,
+                 image_path  TEXT,
+                 thumb_path  TEXT,
+                 hash        TEXT    NOT NULL,
+                 pinned      INTEGER NOT NULL DEFAULT 0,
+                 created_at  INTEGER NOT NULL,
+                 used_at     INTEGER NOT NULL,
+                 hit_count   INTEGER NOT NULL DEFAULT 1,
+                 char_count  INTEGER NOT NULL DEFAULT 0,
+                 source_app  TEXT
+             );
+             """);
+
+        Exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_clips_hash ON clips(hash);");
+        Exec("CREATE INDEX IF NOT EXISTS ix_clips_order ON clips(pinned DESC, used_at DESC);");
+        Exec("PRAGMA user_version = 1;");
+    }
+
+    /// <summary>
+    /// 规范化 → 哈希 → 命中则只更新时间，未命中则插入。
+    /// 返回 true 表示列表内容真的变了（需要刷新界面）。
+    /// </summary>
+    public bool UpsertText(string raw, string? sourceApp = null)
+    {
+        var text = Normalize(raw);
+        if (text.Length == 0) return false;
+
+        var hash = Hash(text);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        using var find = _conn.CreateCommand();
+        find.CommandText = "SELECT id FROM clips WHERE hash = $h LIMIT 1;";
+        find.Parameters.AddWithValue("$h", hash);
+        var existing = find.ExecuteScalar();
+
+        if (existing is not null and not DBNull)
+        {
+            using var bump = _conn.CreateCommand();
+            bump.CommandText = """
+                               UPDATE clips
+                               SET used_at = $now, hit_count = hit_count + 1
+                               WHERE hash = $h;
+                               """;
+            bump.Parameters.AddWithValue("$now", now);
+            bump.Parameters.AddWithValue("$h", hash);
+            bump.ExecuteNonQuery();
+            return true;
+        }
+
+        using var insert = _conn.CreateCommand();
+        insert.CommandText = """
+                             INSERT INTO clips (kind, content, hash, pinned, created_at, used_at, hit_count, char_count, source_app)
+                             VALUES ('text', $c, $h, 0, $now, $now, 1, $len, $src);
+                             """;
+        insert.Parameters.AddWithValue("$c", text);
+        insert.Parameters.AddWithValue("$h", hash);
+        insert.Parameters.AddWithValue("$now", now);
+        insert.Parameters.AddWithValue("$len", text.Length);
+        insert.Parameters.AddWithValue("$src", (object?)sourceApp ?? DBNull.Value);
+        insert.ExecuteNonQuery();
+        return true;
+    }
+
+    public List<ClipRecord> All()
+    {
+        var list = new List<ClipRecord>();
+
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = """
+                          SELECT id, kind, content, image_path, thumb_path, hash, pinned,
+                                 created_at, used_at, hit_count, char_count, source_app
+                          FROM clips
+                          ORDER BY pinned DESC, used_at DESC;
+                          """;
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new ClipRecord
+            {
+                Id = r.GetInt64(0),
+                Kind = r.GetString(1),
+                Content = r.IsDBNull(2) ? null : r.GetString(2),
+                ImagePath = r.IsDBNull(3) ? null : r.GetString(3),
+                ThumbPath = r.IsDBNull(4) ? null : r.GetString(4),
+                Hash = r.GetString(5),
+                Pinned = r.GetInt32(6) != 0,
+                CreatedAt = r.GetInt64(7),
+                UsedAt = r.GetInt64(8),
+                HitCount = r.GetInt32(9),
+                CharCount = r.GetInt32(10),
+                SourceApp = r.IsDBNull(11) ? null : r.GetString(11)
+            });
+        }
+
+        return list;
+    }
+
+    public void SetPinned(long id, bool pinned)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = "UPDATE clips SET pinned = $p WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$p", pinned ? 1 : 0);
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void Touched(long id)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = "UPDATE clips SET used_at = $now, hit_count = hit_count + 1 WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void Delete(long id)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM clips WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>LRU 淘汰：按 used_at 由旧到新删，固定项永不参与。</summary>
+    public void EnforceTextLimit(int limit)
+    {
+        using var count = _conn.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM clips WHERE kind = 'text' AND pinned = 0;";
+        var total = Convert.ToInt32(count.ExecuteScalar());
+        if (total <= limit) return;
+
+        using var trim = _conn.CreateCommand();
+        trim.CommandText = """
+                           DELETE FROM clips
+                           WHERE id IN (
+                               SELECT id FROM clips
+                               WHERE kind = 'text' AND pinned = 0
+                               ORDER BY used_at ASC
+                               LIMIT $n
+                           );
+                           """;
+        trim.Parameters.AddWithValue("$n", total - limit);
+        trim.ExecuteNonQuery();
+    }
+
+    public static string Normalize(string raw)
+        => raw.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+
+    public static string Hash(string text)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        return Convert.ToHexString(bytes.AsSpan(0, 16)).ToLowerInvariant();
+    }
+
+    private void Exec(string sql)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    public void Dispose() => _conn.Dispose();
+}

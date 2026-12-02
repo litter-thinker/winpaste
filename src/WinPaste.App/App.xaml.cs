@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Interop;
 using WinPaste.Core;
+using WinPaste.Data;
 using WinPaste.Platform;
 
 namespace WinPaste.App;
@@ -18,6 +19,7 @@ public partial class App : System.Windows.Application
     private TrayController? _tray;
     private HotkeyManager? _hotkey;
     private HwndSource? _hwndSource;
+    private ClipService? _clips;
     private IntPtr _hwnd;
     private bool _isExiting;
 
@@ -50,6 +52,7 @@ public partial class App : System.Windows.Application
             CreatePanel();
             CreateTray();
             RegisterHotkey();
+            StartClipboardCapture();
 
             Log.Info("初始化完成。");
 
@@ -136,13 +139,72 @@ public partial class App : System.Windows.Application
             MessageBoxImage.Warning);
     }
 
+    /// <summary>接上剪贴板监听。消息驱动，不轮询。</summary>
+    private void StartClipboardCapture()
+    {
+        _clips = new ClipService(AppPaths.DbPath);
+        _clips.Changed += RefreshPanel;
+
+        if (!NativeMethods.AddClipboardFormatListener(_hwnd))
+        {
+            Log.Error("注册剪贴板监听失败，复制的内容不会被收录。");
+            return;
+        }
+
+        _panel!.CardActivated += OnCardActivated;
+        RefreshPanel();
+        Log.Info($"剪贴板监听已启动，已有 {_clips.Snapshot().Count} 条记录。");
+    }
+
+    /// <summary>可能在后台线程触发，必须切回 UI 线程。</summary>
+    private void RefreshPanel()
+    {
+        if (Dispatcher.HasShutdownStarted) return;
+
+        if (Dispatcher.CheckAccess())
+        {
+            _panel?.SetClips(_clips?.Snapshot() ?? Array.Empty<ClipRecord>());
+            return;
+        }
+
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+                _panel?.SetClips(_clips?.Snapshot() ?? Array.Empty<ClipRecord>())));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("刷新面板失败", ex);
+        }
+    }
+
+    private void OnCardActivated(ClipRecord clip)
+    {
+        if (_clips is null) return;
+
+        if (_clips.CopyToClipboard(clip))
+        {
+            Log.Info($"已复制到剪贴板: #{clip.Id} {clip.CharCount} 字");
+
+            // 阶段 3 会在这里补上「自动 Ctrl+V 粘贴到前台窗口」
+            HidePanel();
+        }
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == NativeMethods.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
         {
             TogglePanel();
             handled = true;
+            return IntPtr.Zero;
         }
+
+        if (msg == NativeMethods.WM_CLIPBOARDUPDATE)
+        {
+            _clips?.OnClipboardChanged();
+        }
+
         return IntPtr.Zero;
     }
 
@@ -161,6 +223,7 @@ public partial class App : System.Windows.Application
 
         try
         {
+            _panel.SetClips(_clips?.Snapshot() ?? Array.Empty<ClipRecord>());
             _panel.PrepareForShow();
             _panel.Opacity = 0;
             _panel.Show();
@@ -249,6 +312,7 @@ public partial class App : System.Windows.Application
         {
             _hotkey?.Unregister();
             _hwndSource?.RemoveHook(WndProc);
+            if (_hwnd != IntPtr.Zero) NativeMethods.RemoveClipboardFormatListener(_hwnd);
         }
         catch (Exception ex)
         {
@@ -256,6 +320,7 @@ public partial class App : System.Windows.Application
         }
 
         _tray?.Dispose();
+        _clips?.Dispose();
 
         try
         {

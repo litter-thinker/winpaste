@@ -30,34 +30,67 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0"
-                    Width="520"
-                    Height="40"
-                    Margin="0,18,0,0"
-                    CornerRadius="10"
-                    Background="#F4F5F7"
-                    BorderBrush="#E3E5E9"
-                    BorderThickness="1"
-                    HorizontalAlignment="Center">
-                <Grid Margin="14,0,14,0">
-                    <TextBlock x:Name="PlaceholderText"
-                               Text="搜索剪贴板…"
-                               FontSize="14"
-                               Foreground="#9CA3AF"
-                               VerticalAlignment="Center"
-                               IsHitTestVisible="False" />
-                    <TextBox x:Name="SearchBox"
-                             FontSize="14"
-                             Foreground="#111827"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             CaretBrush="#111827"
-                             VerticalContentAlignment="Center" />
-                </Grid>
-            </Border>
+            <StackPanel Grid.Row="0"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Margin="0,18,0,0">
+
+                <Border x:Name="HistoryTab"
+                        Width="92"
+                        Height="40"
+                        Margin="0,0,10,0"
+                        CornerRadius="10"
+                        Background="Transparent"
+                        Cursor="Hand">
+                    <TextBlock x:Name="HistoryTabText"
+                               Text="剪贴板"
+                               FontSize="13"
+                               Foreground="#6B7280"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+
+                <Border Width="520"
+                        Height="40"
+                        CornerRadius="10"
+                        Background="#F4F5F7"
+                        BorderBrush="#E3E5E9"
+                        BorderThickness="1">
+                    <Grid Margin="14,0,14,0">
+                        <TextBlock x:Name="PlaceholderText"
+                                   Text="搜索剪贴板…"
+                                   FontSize="14"
+                                   Foreground="#9CA3AF"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False" />
+                        <TextBox x:Name="SearchBox"
+                                 FontSize="14"
+                                 Foreground="#111827"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 CaretBrush="#111827"
+                                 VerticalContentAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <Border x:Name="PinnedTab"
+                        Width="92"
+                        Height="40"
+                        Margin="10,0,0,0"
+                        CornerRadius="10"
+                        Background="Transparent"
+                        Cursor="Hand">
+                    <TextBlock x:Name="PinnedTabText"
+                               Text="固定"
+                               FontSize="13"
+                               Foreground="#6B7280"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+            </StackPanel>
 
             <ScrollViewer Grid.Row="1"
-                          Margin="24,16,24,20"
+                          Margin="24,14,24,18"
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Disabled"
                           PanningMode="HorizontalOnly">
