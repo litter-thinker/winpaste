@@ -82,7 +82,7 @@
                         Background="Transparent"
                         Cursor="Hand">
                     <TextBlock x:Name="PinnedTabText"
-                               Text="固定"
+                               Text="收藏夹"
                                FontSize="13"
                                Foreground="#6B7280"
                                HorizontalAlignment="Center"

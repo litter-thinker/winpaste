@@ -373,7 +373,7 @@ public partial class App : System.Windows.Application
 
         var wasPinned = clip.Pinned;
         _clips.TogglePin(clip);
-        _panel?.ShowToast(wasPinned ? "已取消固定" : "已固定到 «固定» 页签", 1600);
+        _panel?.ShowToast(wasPinned ? "已从收藏夹移除" : "已添加到收藏夹", 1600);
     }
 
     private readonly List<long> _pendingDeletes = new();
@@ -449,7 +449,67 @@ public partial class App : System.Windows.Application
         _keyboardWatcher.AltReleased += OnAltReleased;
         _keyboardWatcher.AltOtherKey += OnAltOtherKey;
         _keyboardWatcher.AltDigit += OnAltDigit;
+        _keyboardWatcher.AltD += OnAltD;
+        _keyboardWatcher.AltF += OnAltF;
+        _keyboardWatcher.NavKey += OnNavKey;
         Log.Info("全局键盘钩子已安装。");
+    }
+
+    /// <summary>Alt+D：切到收藏夹。</summary>
+    private bool OnAltD()
+    {
+        if (_panel is null || !_panel.IsVisible) return false;
+
+        var panel = _panel;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            panel.HideNumbers();
+            panel.SwitchToPinned();
+            Log.Info("Alt+D 切到收藏夹");
+        }));
+
+        return true;
+    }
+
+    /// <summary>Alt+F：面板取得焦点，光标进搜索框，可以直接打字。</summary>
+    private bool OnAltF()
+    {
+        if (_panel is null || !_panel.IsVisible) return false;
+
+        var panel = _panel;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            panel.EnterSearchMode();
+            Log.Info("Alt+F 进入搜索");
+        }));
+
+        return true;
+    }
+
+    /// <summary>裸方向键 / 回车：0=左 1=右 2=Home 3=End 4=Enter。</summary>
+    private bool OnNavKey(int nav)
+    {
+        if (_panel is null || !_panel.IsVisible) return false;
+
+        // 面板自己已经有焦点时，交给它原本的键位处理，避免和输入框抢方向键
+        if (_panel.IsActive) return false;
+
+        var panel = _panel;
+
+        // 钩子回调里不做界面工作，丢回 UI 队列，避免拖慢系统输入
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            switch (nav)
+            {
+                case 0: panel.MoveSelection(-1); break;
+                case 1: panel.MoveSelection(1); break;
+                case 2: panel.JumpSelection(false); break;
+                case 3: panel.JumpSelection(true); break;
+                case 4: panel.ActivateSelected(); break;
+            }
+        }));
+
+        return true;
     }
 
     /// <summary>按住 Alt：把序号铺出来。松开就收回，像按住一个修饰键。</summary>

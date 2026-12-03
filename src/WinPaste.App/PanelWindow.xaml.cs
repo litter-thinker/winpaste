@@ -177,7 +177,10 @@ public partial class PanelWindow : Window
         _showPinned = pinned;
         UpdateTabStyles();
         Render();
-        FocusSearch();
+
+        // 鼠标点的页签（面板已激活）才把光标放进搜索框；
+        // Alt+D 这种全局操作不能抢焦点，否则又把用户原来的输入位置顶掉。
+        if (IsActive) FocusSearch();
     }
 
     private void UpdateTabStyles()
@@ -205,7 +208,9 @@ public partial class PanelWindow : Window
         if (items.Count == 0)
         {
             CardHost.Children.Add(BuildEmptyCard(
-                _showPinned ? "还没有固定的内容。\n在历史里选中一张卡片，按 Ctrl+P 固定" : "复制点什么试试"));
+                _showPinned
+                    ? "收藏夹还是空的。\n在历史里右键卡片，选「添加到收藏夹」"
+                    : "复制点什么试试"));
         }
         else
         {
@@ -235,10 +240,27 @@ public partial class PanelWindow : Window
             if (hit) _visible.Add(card);
         }
 
-        _inCards = false;
-        _selected = -1;
+        _inCards = _visible.Count > 0;
+        _selected = _visible.Count > 0 ? 0 : -1;
         UpdateSelectionVisual();
         RenumberBadges();
+    }
+
+    /// <summary>打开面板时直接选中第一张，便于马上用 ←→ 挑、回车确认。</summary>
+    public void SelectFirst() => EnterCards(0);
+
+    /// <summary>Alt+D：切到收藏夹。</summary>
+    public void SwitchToPinned()
+    {
+        SwitchTab(true);
+    }
+
+    /// <summary>Alt+F：面板取得焦点并把光标放进搜索框。</summary>
+    public void EnterSearchMode()
+    {
+        HideNumbers();
+        if (!IsActive) Activate();
+        FocusSearch();
     }
 
     private void EnterCards(int index)
@@ -249,11 +271,36 @@ public partial class PanelWindow : Window
         UpdateSelectionVisual();
     }
 
-    private void MoveSelection(int delta)
+    public void MoveSelection(int delta)
     {
         if (_visible.Count == 0) return;
+
+        if (!_inCards)
+        {
+            EnterCards(0);
+            return;
+        }
+
         _selected = Math.Clamp(_selected + delta, 0, _visible.Count - 1);
         UpdateSelectionVisual();
+    }
+
+    /// <summary>Home / End：跳到第一张或最后一张。</summary>
+    public void JumpSelection(bool toEnd)
+    {
+        if (_visible.Count == 0) return;
+        EnterCards(toEnd ? _visible.Count - 1 : 0);
+    }
+
+    /// <summary>回车确认：粘贴当前选中的卡片。</summary>
+    public bool ActivateSelected()
+    {
+        var clip = SelectedRecord;
+        if (clip is null) return false;
+
+        Hide();
+        CardActivated?.Invoke(clip, true);
+        return true;
     }
 
     private void ExitCards()
@@ -500,7 +547,7 @@ public partial class PanelWindow : Window
 
         var pinItem = new MenuItem
         {
-            Header = clip.Pinned ? "取消固定" : "添加到固定",
+            Header = clip.Pinned ? "取消收藏" : "添加到收藏夹",
             Padding = new Thickness(10, 6, 24, 6)
         };
         pinItem.Click += (_, _) => PinToggled?.Invoke(clip);

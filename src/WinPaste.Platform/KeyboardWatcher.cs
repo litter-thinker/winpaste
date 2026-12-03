@@ -28,6 +28,20 @@ public sealed class KeyboardWatcher : IDisposable
     /// <summary>Alt + 数字。返回 true 表示已消费，该按键不再传给前台程序。</summary>
     public event Func<int, bool>? AltDigit;
 
+    /// <summary>Alt + D：切到收藏夹。返回 true 表示已消费。</summary>
+    public event Func<bool>? AltD;
+
+    /// <summary>Alt + F：进入搜索。返回 true 表示已消费。</summary>
+    public event Func<bool>? AltF;
+
+    /// <summary>
+    /// 无修饰键的方向键 / 回车。参数: 0=左 1=右 2=Home 3=End 4=Enter。
+    /// 返回 true 表示已消费。
+    /// </summary>
+    public event Func<int, bool>? NavKey;
+
+    private const int NavLeft = 0, NavRight = 1, NavHome = 2, NavEnd = 3, NavEnter = 4;
+
     public KeyboardWatcher()
     {
         _proc = Callback;
@@ -63,14 +77,33 @@ public sealed class KeyboardWatcher : IDisposable
                     {
                         // 不能只信事件里记的 _altDown：Alt 按下后系统可能先甩一个抬起消息
                         // （菜单模式），状态会被清掉，数字就按不动了。直接查物理键盘。
-                        if (TryMapDigit(vk, out var index))
+                        switch (vk)
                         {
-                            var consumed = AltDigit?.Invoke(index) ?? false;
-                            if (consumed) return (IntPtr)1;
+                            case 0x44: // D
+                                if (AltD?.Invoke() ?? false) return (IntPtr)1;
+                                break;
+                            case 0x46: // F
+                                if (AltF?.Invoke() ?? false) return (IntPtr)1;
+                                break;
+                            default:
+                                if (TryMapDigit(vk, out var index))
+                                {
+                                    if (AltDigit?.Invoke(index) ?? false) return (IntPtr)1;
+                                }
+                                else
+                                {
+                                    AltOtherKey?.Invoke();
+                                }
+                                break;
                         }
-                        else
+                    }
+                    else
+                    {
+                        // 裸方向键 / 回车：面板可见时用来移动选中、确认粘贴
+                        if (!IsCtrlPhysicallyDown())
                         {
-                            AltOtherKey?.Invoke();
+                            var nav = MapNavKey(vk);
+                            if (nav >= 0 && (NavKey?.Invoke(nav) ?? false)) return (IntPtr)1;
                         }
                     }
                 }
@@ -96,6 +129,19 @@ public sealed class KeyboardWatcher : IDisposable
     /// <summary>直接问系统：此刻 Alt 键在物理上是否按着。比记事件状态可靠得多。</summary>
     public static bool IsAltPhysicallyDown()
         => (NativeMethods.GetAsyncKeyState((int)NativeMethods.VK_MENU) & 0x8000) != 0;
+
+    private static bool IsCtrlPhysicallyDown()
+        => (NativeMethods.GetAsyncKeyState(0x11) & 0x8000) != 0;
+
+    private static int MapNavKey(int vk) => vk switch
+    {
+        0x25 => NavLeft,
+        0x27 => NavRight,
+        0x24 => NavHome,
+        0x23 => NavEnd,
+        0x0D => NavEnter,
+        _ => -1
+    };
 
     /// <summary>1–9 → 0–8；0 视作第 10 张。</summary>
     private static bool TryMapDigit(int vk, out int index)
