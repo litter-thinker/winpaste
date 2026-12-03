@@ -131,9 +131,35 @@ public static class NativeMethods
     public const byte VK_CONTROL = 0x11;
     public const byte VK_V = 0x56;
     public const uint KEYEVENTF_KEYUP = 0x0002;
+    public const uint INPUT_KEYBOARD = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    // 注意 Size：SendInput 要求 cbSize 等于 Win32 里 sizeof(INPUT)，
+    // x64 下是 40（type 4 + 对齐 4 + 联合体 32）。写成 32 会被判参数错误直接拒绝。
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    public struct INPUT
+    {
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(8)] public KEYBDINPUT ki;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
     [DllImport("user32.dll")]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    [DllImport("user32.dll")]
+    public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
     /// <summary>模拟按下 Ctrl+V。用于「选中即粘贴」。</summary>
     public static void SendCtrlV()
@@ -142,6 +168,42 @@ public static class NativeMethods
         keybd_event(VK_V, 0, 0, UIntPtr.Zero);
         keybd_event(VK_V, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
         keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    /// <summary>
+    /// 用 SendInput 而不是 keybd_event 发 Ctrl+V。
+    /// keybd_event 是 1990 年代的接口，不带扫描码时部分程序（微信、部分 Electron 应用）
+    /// 直接当成无效按键丢掉；SendInput 能带上扫描码，兼容性好得多。
+    /// 返回 false 通常意味着被 UIPI 拦了（目标程序以管理员运行）。
+    /// </summary>
+    public static bool SendPasteInput()
+    {
+        var inputs = new INPUT[4];
+
+        inputs[0].type = INPUT_KEYBOARD;
+        inputs[0].ki = new KEYBDINPUT { wVk = VK_CONTROL, wScan = (ushort)MapVirtualKey(VK_CONTROL, 0) };
+
+        inputs[1].type = INPUT_KEYBOARD;
+        inputs[1].ki = new KEYBDINPUT { wVk = VK_V, wScan = (ushort)MapVirtualKey(VK_V, 0) };
+
+        inputs[2].type = INPUT_KEYBOARD;
+        inputs[2].ki = new KEYBDINPUT
+        {
+            wVk = VK_V,
+            wScan = (ushort)MapVirtualKey(VK_V, 0),
+            dwFlags = KEYEVENTF_KEYUP
+        };
+
+        inputs[3].type = INPUT_KEYBOARD;
+        inputs[3].ki = new KEYBDINPUT
+        {
+            wVk = VK_CONTROL,
+            wScan = (ushort)MapVirtualKey(VK_CONTROL, 0),
+            dwFlags = KEYEVENTF_KEYUP
+        };
+
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        return sent == inputs.Length;
     }
 
     [StructLayout(LayoutKind.Sequential)]

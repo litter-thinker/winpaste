@@ -45,6 +45,26 @@ public partial class App : System.Windows.Application
             Log.Init(AppPaths.LogsDir);
             _settings = AppSettings.Load(AppPaths.SettingsPath);
 
+            // 诊断用：验证 SendInput 能否把 Ctrl+V 送进当前前台窗口。
+            // 用法：先把焦点放到记事本，再运行 WinPaste.exe --selftest-paste
+            if (e.Args.Contains("--selftest-paste"))
+            {
+                Log.Info("自检: 3 秒后向前台窗口发送 Ctrl+V");
+                Task.Delay(3000).ContinueWith(_ =>
+                {
+                    var ok = NativeMethods.SendPasteInput();
+                    Log.Info($"自检: SendInput 返回 {ok}");
+                });
+
+                var timer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromSeconds(6)
+                };
+                timer.Tick += (_, _) => { timer.Stop(); Shutdown(); };
+                timer.Start();
+                return;
+            }
+
             _mutex = new Mutex(true, MutexName, out var isFirstInstance);
             if (!isFirstInstance)
             {
@@ -286,9 +306,24 @@ public partial class App : System.Windows.Application
                 else
                     Log.Error("前台交还失败，粘贴可能落空");
 
-                // ④ 补一次 Ctrl+V
-                NativeMethods.SendCtrlV();
-                Log.Info("已发送 Ctrl+V");
+                // ④ 给窗口一点时间真正拿到焦点，再注入按键。
+                //    之前 3ms 就发，目标窗口还没接过输入，按键等于打空。
+                Thread.Sleep(60);
+
+                // ⑤ 注入前再确认一次前台真的是目标窗口，不是就再抢一次
+                var foregroundNow = NativeMethods.GetForegroundWindow();
+                if (foregroundNow != target)
+                {
+                    Log.Error($"注入前前台不符: 期望 0x{target.ToInt64():X} 实际 0x{foregroundNow.ToInt64():X}");
+                    NativeMethods.ForceForeground(target);
+                    Thread.Sleep(60);
+                }
+
+                // ⑥ 补一次 Ctrl+V（用 SendInput 带扫描码，keybd_event 会被部分程序丢弃）
+                var ok = NativeMethods.SendPasteInput();
+                Log.Info(ok
+                    ? $"已发送 Ctrl+V，前台 0x{NativeMethods.GetForegroundWindow().ToInt64():X}"
+                    : "Ctrl+V 注入被拒绝，可能目标程序权限更高");
             }
             catch (Exception ex)
             {
