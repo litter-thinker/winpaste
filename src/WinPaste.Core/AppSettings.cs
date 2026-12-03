@@ -18,6 +18,9 @@ public sealed class AppSettings
     /// <summary>面板高度占工作区的百分比，用户可拖动顶部横条调整。</summary>
     public double PanelHeightPercent { get; set; } = 32;
 
+    /// <summary>毛玻璃背景。系统不支持时自动退回纯白。</summary>
+    public bool GlassEffect { get; set; } = true;
+
     public static AppSettings Load(string path)
     {
         try

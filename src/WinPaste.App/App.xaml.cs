@@ -119,6 +119,9 @@ public partial class App : System.Windows.Application
             StartClipboardCapture();
             SyncAutoStart();
 
+            var glass = _panel.SetGlass(_settings.GlassEffect);
+            Log.Info($"毛玻璃效果: {(_settings.GlassEffect ? (glass ? "已启用" : "启用失败，回退纯白") : "关闭")}");
+
             Log.Info("初始化完成。");
 
             // 首次启动必须让用户看见东西。托盘程序静默启动，用户会以为它没打开。
@@ -190,7 +193,9 @@ public partial class App : System.Windows.Application
             ApplyHotkey,
             OnPauseToggled,
             _settings.AutoStart,
-            OnAutoStartToggled);
+            OnAutoStartToggled,
+            _settings.GlassEffect,
+            OnGlassToggled);
     }
 
     private void RegisterHotkey()
@@ -421,6 +426,25 @@ public partial class App : System.Windows.Application
             _clips.UpdateText(clip.Id, window.Result);
             Log.Info($"预览中修改了 #{clip.Id} 的内容，{window.Result.Length} 字");
         }
+    }
+
+    private void OnGlassToggled(bool enabled)
+    {
+        _settings.GlassEffect = enabled;
+        _settings.Save(AppPaths.SettingsPath);
+
+        var applied = _panel?.SetGlass(enabled) ?? false;
+
+        if (enabled && !applied)
+        {
+            _settings.GlassEffect = false;
+            _settings.Save(AppPaths.SettingsPath);
+            _tray?.Notify("毛玻璃不可用", "当前系统不支持背景材质，已保持纯白背景。");
+            Log.Error("毛玻璃启用失败，已回退为纯白。");
+            return;
+        }
+
+        Log.Info($"毛玻璃效果: {(enabled ? "开启" : "关闭")}");
     }
 
     private void OnPanelHeightChanged(double percent)

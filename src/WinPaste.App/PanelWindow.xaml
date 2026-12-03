@@ -16,7 +16,8 @@
         FontFamily="{StaticResource UiFont}"
         Opacity="1">
 
-    <Border CornerRadius="20"
+    <Border x:Name="PanelBorder"
+            CornerRadius="20"
             Background="#FFFFFF"
             BorderBrush="#E3E5E9"
             BorderThickness="1">

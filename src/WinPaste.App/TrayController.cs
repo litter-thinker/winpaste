@@ -24,7 +24,9 @@ public sealed class TrayController : IDisposable
         Action<string> onHotkeyPicked,
         Action<bool> onPauseToggled,
         bool autoStartEnabled,
-        Action<bool> onAutoStartToggled)
+        Action<bool> onAutoStartToggled,
+        bool glassEnabled,
+        Action<bool> onGlassToggled)
     {
         _menu = new Forms.ContextMenuStrip();
 
@@ -69,6 +71,18 @@ public sealed class TrayController : IDisposable
             onAutoStartToggled(autoStartItem.Checked);
         };
         _menu.Items.Add(autoStartItem);
+
+        var glassItem = new Forms.ToolStripMenuItem("毛玻璃效果")
+        {
+            Checked = glassEnabled,
+            CheckOnClick = false
+        };
+        glassItem.Click += (_, _) =>
+        {
+            glassItem.Checked = !glassItem.Checked;
+            onGlassToggled(glassItem.Checked);
+        };
+        _menu.Items.Add(glassItem);
 
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add("退出", null, (_, _) => onExit());

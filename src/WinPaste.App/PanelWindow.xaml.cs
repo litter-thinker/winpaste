@@ -95,6 +95,7 @@ public partial class PanelWindow : Window
     private int _dragStartCursorY;
     private double _dragStartHeightPx;
     private double _dragBottomEdgeDip;
+    private System.Windows.Media.Brush _cardBg = CardBg;
 
     /// <summary>用户拖完高度后触发，参数是占工作区高度的百分比。</summary>
     public event Action<double>? HeightRatioChanged;
@@ -269,6 +270,31 @@ public partial class PanelWindow : Window
         PinnedTab.Background = _showPinned ? TabActiveBg : System.Windows.Media.Brushes.Transparent;
         PinnedTabText.Foreground = _showPinned ? TabActiveFg : TabIdleFg;
         PinnedTabText.FontWeight = _showPinned ? FontWeights.Medium : FontWeights.Normal;
+    }
+
+    /// <summary>
+    /// 开关毛玻璃。失败时自动退回纯白，绝不留下一个看不见的窗口。
+    /// 玻璃模式下卡片改回纯白 —— 底与卡都半透明会糊成一片，文字对比度会掉。
+    /// </summary>
+    public bool SetGlass(bool enabled)
+    {
+        var handle = Handle;
+        var ok = enabled && handle != IntPtr.Zero && GlassEffect.TryEnable(handle);
+
+        PanelBorder.Background = ok
+            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF))
+            : System.Windows.Media.Brushes.White;
+
+        PanelBorder.BorderBrush = ok
+            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF))
+            : CardBorder;
+
+        _cardBg = ok
+            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF))
+            : CardBg;
+
+        Render();
+        return ok;
     }
 
     /// <summary>渲染当前页签。左键「剪贴板」= 历史，右键「固定」= 常驻条目。</summary>
@@ -681,7 +707,7 @@ public partial class PanelWindow : Window
             Padding = new Thickness(12, 10, 12, 10),
             VerticalAlignment = VerticalAlignment.Stretch,
             CornerRadius = new CornerRadius(14),
-            Background = CardBg,
+            Background = _cardBg,
             BorderBrush = CardBorder,
             BorderThickness = new Thickness(1),
             Child = content,
@@ -760,13 +786,13 @@ public partial class PanelWindow : Window
         }
     }
 
-    private static Border BuildEmptyCard(string hint) => new()
+    private Border BuildEmptyCard(string hint) => new()
     {
         Width = 176,
         Margin = new Thickness(0, 0, 12, 0),
         VerticalAlignment = VerticalAlignment.Stretch,
         CornerRadius = new CornerRadius(14),
-        Background = CardBg,
+        Background = _cardBg,
         BorderBrush = CardBorder,
         BorderThickness = new Thickness(1),
         Child = new TextBlock
