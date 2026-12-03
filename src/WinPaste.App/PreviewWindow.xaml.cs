@@ -102,8 +102,10 @@ public partial class PreviewWindow : Window
             return;
         }
 
+        // Enter 直接保存，Shift+Enter 换行。
+        // 剪贴板内容多为片段，保存远比插入空行常用。
         if (e.Key == System.Windows.Input.Key.Enter &&
-            (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
         {
             Commit();
             e.Handled = true;

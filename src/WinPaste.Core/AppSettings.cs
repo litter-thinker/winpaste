@@ -15,6 +15,9 @@ public sealed class AppSettings
     /// <summary>开机自启。</summary>
     public bool AutoStart { get; set; } = true;
 
+    /// <summary>面板高度占工作区的百分比，用户可拖动顶部横条调整。</summary>
+    public double PanelHeightPercent { get; set; } = 32;
+
     public static AppSettings Load(string path)
     {
         try

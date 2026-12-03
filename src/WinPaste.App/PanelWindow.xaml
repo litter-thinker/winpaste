@@ -98,6 +98,24 @@
                 <StackPanel x:Name="CardHost" Orientation="Horizontal" />
             </ScrollViewer>
 
+            <!-- 顶部中间的拖动条：上下拖调整面板高度 -->
+            <Border x:Name="ResizeHandle"
+                    Grid.Row="0"
+                    Width="52"
+                    Height="16"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Center"
+                    Margin="0,3,0,0"
+                    Background="Transparent"
+                    Cursor="SizeNS"
+                    ToolTip="上下拖动调整面板高度">
+                <Border Width="46"
+                        Height="5"
+                        CornerRadius="3"
+                        Background="#D9DCE1"
+                        VerticalAlignment="Center" />
+            </Border>
+
             <Border x:Name="Toast"
                     Grid.Row="1"
                     Visibility="Collapsed"

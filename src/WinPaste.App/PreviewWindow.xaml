@@ -9,6 +9,7 @@
         Background="Transparent"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
+        Topmost="True"
         WindowStartupLocation="CenterScreen"
         FontFamily="{StaticResource UiFont}">
 
@@ -62,7 +63,7 @@
             </Border>
 
             <Grid Grid.Row="2" Margin="2,14,2,0">
-                <TextBlock Text="Esc 关闭 · Ctrl+Enter 保存"
+                <TextBlock Text="Enter 保存 · Shift+Enter 换行 · Esc 取消"
                            FontSize="11"
                            Foreground="#9CA3AF"
                            VerticalAlignment="Center" />

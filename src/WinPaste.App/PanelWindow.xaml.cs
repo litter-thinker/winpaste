@@ -90,6 +90,15 @@ public partial class PanelWindow : Window
 
     private PanelStop _stop = PanelStop.History;
 
+    private double _scale = 1.0;
+    private bool _dragging;
+    private int _dragStartCursorY;
+    private double _dragStartHeightPx;
+    private double _dragBottomEdgeDip;
+
+    /// <summary>用户拖完高度后触发，参数是占工作区高度的百分比。</summary>
+    public event Action<double>? HeightRatioChanged;
+
     /// <summary>
     /// 右键菜单打开中。菜单是独立弹出的窗口，落点在面板矩形之外，
     /// 若不屏蔽全局点击钩子，点菜单项的瞬间面板就会被收起。
@@ -125,6 +134,44 @@ public partial class PanelWindow : Window
 
         HistoryTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
         PinnedTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
+
+        // 顶部拖动条：改高度，底边保持不动
+        ResizeHandle.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (!NativeMethods.GetCursorPos(out var cursor)) return;
+
+            _dragging = true;
+            _dragStartCursorY = cursor.Y;
+            _dragStartHeightPx = Height * _scale;
+            _dragBottomEdgeDip = Top + Height;
+            ResizeHandle.CaptureMouse();
+        };
+
+        ResizeHandle.MouseMove += (_, e) =>
+        {
+            if (!_dragging) return;
+            if (!NativeMethods.GetCursorPos(out var cursor)) return;
+
+            var deltaPx = _dragStartCursorY - cursor.Y; // 往上拖为正
+            var maxHeightPx = SystemParameters.WorkArea.Height * 0.85 * _scale;
+            var wantedPx = Math.Clamp(_dragStartHeightPx + deltaPx, 180 * _scale, maxHeightPx);
+
+            Height = wantedPx / _scale;
+            Top = _dragBottomEdgeDip - Height;
+        };
+
+        ResizeHandle.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (!_dragging) return;
+
+            _dragging = false;
+            ResizeHandle.ReleaseMouseCapture();
+
+            var ratio = Height / SystemParameters.WorkArea.Height * 100;
+            HeightRatioChanged?.Invoke(Math.Round(ratio, 1));
+        };
 
         _toastTimer.Tick += (_, _) =>
         {
@@ -166,15 +213,16 @@ public partial class PanelWindow : Window
     /// 贴住屏幕底部，宽度占满，高度取工作区的 25%。
     /// 尺寸用 DIP 下发给 WPF，位置用物理像素下发给 SetWindowPos，绕开高 DPI 换算。
     /// </summary>
-    public void DockToBottom()
+    public void DockToBottom(int heightPercent = 32)
     {
         var hwnd = Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        var (x, y, widthPx, heightPx) = WindowPlacer.BottomDock();
+        var (x, y, widthPx, heightPx) = WindowPlacer.BottomDock(heightPercent);
 
         var dpi = NativeMethods.GetDpiForWindow(hwnd);
         var scale = dpi == 0 ? 1.0 : dpi / 96.0;
+        _scale = scale;
 
         Width = widthPx / scale;
         Height = heightPx / scale;

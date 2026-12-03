@@ -284,6 +284,7 @@ public partial class App : System.Windows.Application
         _panel.UndoRequested += OnUndoDelete;
         _panel.NoteRequested += OpenNoteWindow;
         _panel.PreviewRequested += OnPreviewRequested;
+        _panel.HeightRatioChanged += OnPanelHeightChanged;
         RefreshPanel();
         Log.Info($"剪贴板监听已启动，已有 {_clips.Snapshot().Count} 条记录。");
     }
@@ -405,14 +406,13 @@ public partial class App : System.Windows.Application
         }
     }
 
-    /// <summary>打开预览窗口。文字可改，改完写回库。</summary>
+    /// <summary>打开预览窗口。面板保持显示，改完写回库。</summary>
     private void OnPreviewRequested(ClipRecord clip)
     {
         if (_clips is null) return;
         if (Dispatcher.HasShutdownStarted) return;
 
-        HidePanel();
-
+        // 注意：不隐藏面板。预览是「在面板上叠加一层」，关掉面板会让用户失去上下文。
         var window = new PreviewWindow(clip);
         window.ShowDialog();
 
@@ -421,6 +421,13 @@ public partial class App : System.Windows.Application
             _clips.UpdateText(clip.Id, window.Result);
             Log.Info($"预览中修改了 #{clip.Id} 的内容，{window.Result.Length} 字");
         }
+    }
+
+    private void OnPanelHeightChanged(double percent)
+    {
+        _settings.PanelHeightPercent = Math.Clamp(percent, 15, 85);
+        _settings.Save(AppPaths.SettingsPath);
+        Log.Info($"面板高度调整为 {_settings.PanelHeightPercent}%");
     }
 
     private void OnPinToggled(ClipRecord clip)    {
@@ -645,7 +652,7 @@ public partial class App : System.Windows.Application
             _panel.PrepareForShow();
             _panel.Opacity = 0;
             _panel.Show();
-            _panel.DockToBottom();
+            _panel.DockToBottom((int)Math.Round(_settings.PanelHeightPercent));
             _panel.Opacity = 1;
 
             // 关键：不抢焦点、不把光标塞进搜索框。
