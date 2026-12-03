@@ -501,20 +501,48 @@ public partial class PanelWindow : Window
 
     private Border BuildCard(ClipRecord clip)
     {
-        var text = new TextBlock
+        var isImage = clip.Kind == "image";
+
+        FrameworkElement body;
+
+        if (isImage)
         {
-            Text = clip.Preview,
-            FontSize = 13,
-            Foreground = TextMain,
-            TextWrapping = TextWrapping.Wrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            LineHeight = 19,
-            ClipToBounds = true
-        };
+            var thumb = ImageStore.Load(clip.ThumbPath, 360);
+
+            body = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = CardBorder,
+                ClipToBounds = true,
+                Child = thumb is null
+                    ? new TextBlock
+                    {
+                        Text = "图片已丢失",
+                        FontSize = 11,
+                        Foreground = TextMinor,
+                        HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                    : new System.Windows.Controls.Image { Source = thumb, Stretch = Stretch.UniformToFill }
+            };
+        }
+        else
+        {
+            body = new TextBlock
+            {
+                Text = clip.Preview,
+                FontSize = 13,
+                Foreground = TextMain,
+                TextWrapping = TextWrapping.Wrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                LineHeight = 19,
+                ClipToBounds = true
+            };
+        }
 
         var time = new TextBlock
         {
-            Text = RelativeTime(clip.UsedAt),
+            Text = isImage ? $"图片 {clip.Content}" : RelativeTime(clip.UsedAt),
             FontSize = 11,
             Foreground = TextMinor,
             Margin = new Thickness(0, 8, 0, 0)
@@ -523,7 +551,7 @@ public partial class PanelWindow : Window
         var stack = new DockPanel();
         DockPanel.SetDock(time, Dock.Bottom);
         stack.Children.Add(time);
-        stack.Children.Add(text);
+        stack.Children.Add(body);
 
         var content = new Grid();
         content.Children.Add(stack);
@@ -751,6 +779,21 @@ public partial class PanelWindow : Window
                     ExitCards();
                     e.Handled = true;
                     return;
+                case System.Windows.Input.Key.Space:
+                {
+                    // 焦点在搜索框时空格是打字，不能抢
+                    if (Keyboard.FocusedElement == SearchBox) break;
+
+                    var picked = SelectedRecord;
+                    if (picked is not null)
+                    {
+                        Hide();
+                        CardActivated?.Invoke(picked, true);
+                    }
+                    e.Handled = true;
+                    return;
+                }
+
                 case System.Windows.Input.Key.Enter:
                 {
                     var clip = SelectedRecord;

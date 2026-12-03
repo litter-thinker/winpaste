@@ -40,7 +40,7 @@ public sealed class KeyboardWatcher : IDisposable
     /// </summary>
     public event Func<int, bool>? NavKey;
 
-    private const int NavLeft = 0, NavRight = 1, NavHome = 2, NavEnd = 3, NavEnter = 4;
+    private const int NavLeft = 0, NavRight = 1, NavHome = 2, NavEnd = 3, NavEnter = 4, NavSpace = 5;
 
     public KeyboardWatcher()
     {
@@ -140,6 +140,7 @@ public sealed class KeyboardWatcher : IDisposable
         0x24 => NavHome,
         0x23 => NavEnd,
         0x0D => NavEnter,
+        0x20 => NavSpace,
         _ => -1
     };
 

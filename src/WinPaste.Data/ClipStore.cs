@@ -166,6 +166,40 @@ public sealed class ClipStore : IDisposable
         return Convert.ToInt64(insert.ExecuteScalar());
     }
 
+    /// <summary>插入一条图片记录。已存在同哈希时只更新时间。</summary>
+    public bool AddImage(string hash, string fullPath, string thumbPath, int width, int height)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        using var find = _conn.CreateCommand();
+        find.CommandText = "SELECT id FROM clips WHERE hash = $h LIMIT 1;";
+        find.Parameters.AddWithValue("$h", hash);
+        var existing = find.ExecuteScalar();
+
+        if (existing is not null and not DBNull)
+        {
+            using var bump = _conn.CreateCommand();
+            bump.CommandText = "UPDATE clips SET used_at = $now, hit_count = hit_count + 1 WHERE hash = $h;";
+            bump.Parameters.AddWithValue("$now", now);
+            bump.Parameters.AddWithValue("$h", hash);
+            bump.ExecuteNonQuery();
+            return false;
+        }
+
+        using var insert = _conn.CreateCommand();
+        insert.CommandText = """
+                             INSERT INTO clips (kind, content, image_path, thumb_path, hash, pinned, created_at, used_at, hit_count, char_count)
+                             VALUES ('image', $dims, $full, $thumb, $h, 0, $now, $now, 1, 0);
+                             """;
+        insert.Parameters.AddWithValue("$dims", $"{width}×{height}");
+        insert.Parameters.AddWithValue("$full", fullPath);
+        insert.Parameters.AddWithValue("$thumb", thumbPath);
+        insert.Parameters.AddWithValue("$h", hash);
+        insert.Parameters.AddWithValue("$now", now);
+        insert.ExecuteNonQuery();
+        return true;
+    }
+
     public void SetPinned(long id, bool pinned)
     {
         using var cmd = _conn.CreateCommand();
@@ -184,34 +218,74 @@ public sealed class ClipStore : IDisposable
         cmd.ExecuteNonQuery();
     }
 
-    public void Delete(long id)
+    /// <summary>删除一条记录，返回它的图片路径，便于调用方清理磁盘文件。</summary>
+    public (string? Full, string? Thumb) Delete(long id)
     {
+        string? full = null;
+        string? thumb = null;
+
+        using (var sel = _conn.CreateCommand())
+        {
+            sel.CommandText = "SELECT image_path, thumb_path FROM clips WHERE id = $id;";
+            sel.Parameters.AddWithValue("$id", id);
+            using var r = sel.ExecuteReader();
+            if (r.Read())
+            {
+                full = r.IsDBNull(0) ? null : r.GetString(0);
+                thumb = r.IsDBNull(1) ? null : r.GetString(1);
+            }
+        }
+
         using var cmd = _conn.CreateCommand();
         cmd.CommandText = "DELETE FROM clips WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
+
+        return (full, thumb);
     }
 
-    /// <summary>LRU 淘汰：按 used_at 由旧到新删，固定项永不参与。</summary>
-    public void EnforceTextLimit(int limit)
+    /// <summary>
+    /// LRU 淘汰：按 used_at 由旧到新删，固定项永不参与。
+    /// 返回被删掉的图片路径，交给调用方删文件（Data 层不碰文件系统）。
+    /// </summary>
+    public List<(string? Full, string? Thumb)> EnforceLimit(int limit)
     {
-        using var count = _conn.CreateCommand();
-        count.CommandText = "SELECT COUNT(*) FROM clips WHERE kind = 'text' AND pinned = 0;";
-        var total = Convert.ToInt32(count.ExecuteScalar());
-        if (total <= limit) return;
+        var removed = new List<(string?, string?)>();
 
-        using var trim = _conn.CreateCommand();
-        trim.CommandText = """
-                           DELETE FROM clips
-                           WHERE id IN (
-                               SELECT id FROM clips
-                               WHERE kind = 'text' AND pinned = 0
-                               ORDER BY used_at ASC
-                               LIMIT $n
-                           );
-                           """;
-        trim.Parameters.AddWithValue("$n", total - limit);
-        trim.ExecuteNonQuery();
+        using var count = _conn.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM clips WHERE pinned = 0;";
+        var total = Convert.ToInt32(count.ExecuteScalar());
+        if (total <= limit) return removed;
+
+        var ids = new List<long>();
+
+        using (var sel = _conn.CreateCommand())
+        {
+            sel.CommandText = """
+                              SELECT id, image_path, thumb_path FROM clips
+                              WHERE pinned = 0
+                              ORDER BY used_at ASC
+                              LIMIT $n;
+                              """;
+            sel.Parameters.AddWithValue("$n", total - limit);
+
+            using var r = sel.ExecuteReader();
+            while (r.Read())
+            {
+                ids.Add(r.GetInt64(0));
+                removed.Add((r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2)));
+            }
+        }
+
+        foreach (var id in ids)
+        {
+            using var del = _conn.CreateCommand();
+            del.CommandText = "DELETE FROM clips WHERE id = $id;";
+            del.Parameters.AddWithValue("$id", id);
+            del.ExecuteNonQuery();
+        }
+
+        return removed;
     }
 
     public static string Normalize(string raw)

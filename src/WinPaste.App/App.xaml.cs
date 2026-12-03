@@ -45,6 +45,42 @@ public partial class App : System.Windows.Application
             Log.Init(AppPaths.LogsDir);
             _settings = AppSettings.Load(AppPaths.SettingsPath);
 
+            // 诊断用：往剪贴板放一张测试图，验证图片收录链路。
+            // 用法：先让主程序跑着，再运行 WinPaste.exe --selftest-image
+            if (e.Args.Contains("--selftest-image"))
+            {
+                try
+                {
+                    var width = 320;
+                    var height = 200;
+                    var bitmap = new System.Windows.Media.Imaging.WriteableBitmap(
+                        width, height, 96, 96,
+                        System.Windows.Media.PixelFormats.Bgra32, null);
+
+                    var pixels = new byte[width * height * 4];
+                    for (var i = 0; i < pixels.Length; i += 4)
+                    {
+                        pixels[i] = 0x40;     // B
+                        pixels[i + 1] = 0x88; // G
+                        pixels[i + 2] = 0xE0; // R
+                        pixels[i + 3] = 0xFF; // A
+                    }
+
+                    bitmap.WritePixels(new System.Windows.Int32Rect(0, 0, width, height), pixels, width * 4, 0);
+                    bitmap.Freeze();
+
+                    System.Windows.Clipboard.SetImage(bitmap);
+                    Log.Info($"自检: 已把 {width}×{height} 测试图放入剪贴板");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("自检: 放置测试图失败", ex);
+                }
+
+                Shutdown();
+                return;
+            }
+
             // 诊断用：验证 SendInput 能否把 Ctrl+V 送进当前前台窗口。
             // 用法：先把焦点放到记事本，再运行 WinPaste.exe --selftest-paste
             if (e.Args.Contains("--selftest-paste"))
@@ -495,6 +531,7 @@ public partial class App : System.Windows.Application
                 case 2: panel.JumpSelection(false); break;
                 case 3: panel.JumpSelection(true); break;
                 case 4: panel.ActivateSelected(); break;
+                case 5: panel.ActivateSelected(); break; // 空格同样确认
             }
         }));
 

@@ -10,7 +10,8 @@ namespace WinPaste.App;
 /// </summary>
 public sealed class ClipService : IDisposable
 {
-    public const int MaxTextItems = 50;
+    /// <summary>非收藏条目的上限，超出按最久未用淘汰。文字和图片一起算。</summary>
+    public const int MaxItems = 200;
 
     private readonly ClipStore _store;
     private readonly object _writeGate = new();
@@ -48,7 +49,8 @@ public sealed class ClipService : IDisposable
 
         lock (_writeGate)
         {
-            _store.Delete(id);
+            var removed = _store.Delete(id);
+            ImageStore.DeleteFiles(removed.Full, removed.Thumb);
             _cache = _store.All();
         }
 
@@ -74,17 +76,21 @@ public sealed class ClipService : IDisposable
             try
             {
                 if (PrivacyFilter.IsExcluded()) return;
-                if (!ClipboardIo.TryReadText(out var text)) return;
-                if (string.IsNullOrWhiteSpace(text)) return;
+
+                // 图片优先：浏览器复制图片时通常同时带一份文字（图片地址），
+                // 先判图能避免把 URL 当成内容存进去。
+                var changed = TryCaptureImage() || TryCaptureText();
+                if (!changed) return;
 
                 lock (_writeGate)
                 {
-                    if (!_store.UpsertText(text)) return;
-                    _store.EnforceTextLimit(MaxTextItems);
+                    foreach (var removed in _store.EnforceLimit(MaxItems))
+                        ImageStore.DeleteFiles(removed.Full, removed.Thumb);
+
                     _cache = _store.All();
                 }
 
-                Log.Info($"收录 {text.Length} 字，当前 {_cache.Count} 条");
+                Log.Info($"已收录，当前 {_cache.Count} 条");
                 Changed?.Invoke();
             }
             catch (Exception ex)
@@ -98,9 +104,51 @@ public sealed class ClipService : IDisposable
         });
     }
 
+    /// <summary>剪贴板里有图片就收图。读剪贴板必须在 UI（STA）线程，故用 Dispatcher 转一次。</summary>
+    private bool TryCaptureImage()
+    {
+        try
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher is null) return false;
+
+            var source = dispatcher.Invoke(ImageStore.TryReadClipboard);
+            if (source is null) return false;
+
+            var saved = ImageStore.Save(source);
+            if (saved is null) return false;
+
+            lock (_writeGate)
+            {
+                return _store.AddImage(
+                    saved.Value.Hash, saved.Value.Full, saved.Value.Thumb,
+                    saved.Value.Width, saved.Value.Height);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("收录图片失败", ex);
+            return false;
+        }
+    }
+
+    private bool TryCaptureText()
+    {
+        if (!ClipboardIo.TryReadText(out var text)) return false;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        lock (_writeGate)
+        {
+            return _store.UpsertText(text);
+        }
+    }
+
     /// <summary>把某条写回剪贴板，并抑制自我收录。</summary>
     public bool CopyToClipboard(ClipRecord clip)
     {
+        if (clip.Kind == "image")
+            return CopyImageToClipboard(clip);
+
         var text = clip.Content;
         if (string.IsNullOrEmpty(text)) return false;
 
@@ -108,6 +156,36 @@ public sealed class ClipService : IDisposable
         if (!ClipboardIo.SetText(text))
         {
             Log.Error("写剪贴板失败");
+            return false;
+        }
+
+        lock (_writeGate)
+        {
+            _store.Touched(clip.Id);
+            _cache = _store.All();
+        }
+
+        return true;
+    }
+
+    private bool CopyImageToClipboard(ClipRecord clip)
+    {
+        var bitmap = ImageStore.Load(clip.ImagePath);
+        if (bitmap is null)
+        {
+            Log.Error($"图片文件缺失: {clip.ImagePath}");
+            return false;
+        }
+
+        try
+        {
+            SuppressSelfWrite();
+            System.Windows.Application.Current?.Dispatcher.Invoke(
+                () => System.Windows.Clipboard.SetImage(bitmap));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("写剪贴板图片失败", ex);
             return false;
         }
 
