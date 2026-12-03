@@ -10,8 +10,14 @@ namespace WinPaste.App;
 /// </summary>
 public sealed class ClipService : IDisposable
 {
-    /// <summary>非收藏条目的上限，超出按最久未用淘汰。文字和图片一起算。</summary>
-    public const int MaxItems = 200;
+    /// <summary>非收藏条目的总数上限，超出按最久未用淘汰。</summary>
+    public const int MaxItems = 500;
+
+    /// <summary>其中图片单独再设一个上限，保证图片不会被文字挤光。</summary>
+    public const int MaxImages = 200;
+
+    /// <summary>单条文本上限。Paste 之类工具也在几十万字符量级，这里取 20 万。</summary>
+    public const int MaxTextChars = 200_000;
 
     private readonly ClipStore _store;
     private readonly object _writeGate = new();
@@ -84,7 +90,7 @@ public sealed class ClipService : IDisposable
 
                 lock (_writeGate)
                 {
-                    foreach (var removed in _store.EnforceLimit(MaxItems))
+                    foreach (var removed in _store.EnforceLimit(MaxItems, MaxImages))
                         ImageStore.DeleteFiles(removed.Full, removed.Thumb);
 
                     _cache = _store.All();
@@ -136,6 +142,13 @@ public sealed class ClipService : IDisposable
     {
         if (!ClipboardIo.TryReadText(out var text)) return false;
         if (string.IsNullOrWhiteSpace(text)) return false;
+
+        // 超长文本截断，避免一条几 MB 的日志把库和界面拖垮
+        if (text.Length > MaxTextChars)
+        {
+            Log.Info($"文本超长已截断: {text.Length} → {MaxTextChars} 字");
+            text = text[..MaxTextChars];
+        }
 
         lock (_writeGate)
         {
@@ -204,6 +217,18 @@ public sealed class ClipService : IDisposable
         lock (_writeGate)
         {
             if (_store.AddNote(text) == 0) return;
+            _cache = _store.All();
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>预览里改过内容后写回。</summary>
+    public void UpdateText(long id, string text)
+    {
+        lock (_writeGate)
+        {
+            _store.UpdateText(id, text);
             _cache = _store.All();
         }
 

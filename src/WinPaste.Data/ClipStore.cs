@@ -209,8 +209,48 @@ public sealed class ClipStore : IDisposable
         cmd.ExecuteNonQuery();
     }
 
-    public void Touched(long id)
+    /// <summary>
+    /// 预览里改过内容后写回。哈希要重算，否则去重会失效。
+    /// 若新内容与另一条撞哈希，退化为只改内容不动哈希，避免整次保存失败。
+    /// </summary>
+    public void UpdateText(long id, string raw)
     {
+        var text = Normalize(raw);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        try
+        {
+            using var cmd = _conn.CreateCommand();
+            cmd.CommandText = """
+                              UPDATE clips
+                              SET content = $c, hash = $h, char_count = $len, used_at = $now
+                              WHERE id = $id;
+                              """;
+            cmd.Parameters.AddWithValue("$c", text);
+            cmd.Parameters.AddWithValue("$h", Hash(text));
+            cmd.Parameters.AddWithValue("$len", text.Length);
+            cmd.Parameters.AddWithValue("$now", now);
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.ExecuteNonQuery();
+        }
+        catch (SqliteException)
+        {
+            using var cmd = _conn.CreateCommand();
+            cmd.CommandText = """
+                              UPDATE clips
+                              SET content = $c, char_count = $len, used_at = $now
+                              WHERE id = $id;
+                              """;
+            cmd.Parameters.AddWithValue("$c", text);
+            cmd.Parameters.AddWithValue("$len", text.Length);
+            cmd.Parameters.AddWithValue("$now", now);
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>更新最后使用时间，命中计数 +1。</summary>
+    public void Touched(long id)    {
         using var cmd = _conn.CreateCommand();
         cmd.CommandText = "UPDATE clips SET used_at = $now, hit_count = hit_count + 1 WHERE id = $id;";
         cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -245,29 +285,47 @@ public sealed class ClipStore : IDisposable
     }
 
     /// <summary>
-    /// LRU 淘汰：按 used_at 由旧到新删，固定项永不参与。
-    /// 返回被删掉的图片路径，交给调用方删文件（Data 层不碰文件系统）。
+    /// LRU 淘汰：先按图片数量上限淘汰最旧的图片，再按总条数上限淘汰。
+    /// 收藏项永不参与。返回被删掉的图片路径，交给调用方删文件。
     /// </summary>
-    public List<(string? Full, string? Thumb)> EnforceLimit(int limit)
+    public List<(string? Full, string? Thumb)> EnforceLimit(int totalLimit, int imageLimit)
     {
         var removed = new List<(string?, string?)>();
 
-        using var count = _conn.CreateCommand();
-        count.CommandText = "SELECT COUNT(*) FROM clips WHERE pinned = 0;";
-        var total = Convert.ToInt32(count.ExecuteScalar());
-        if (total <= limit) return removed;
+        var imageCount = ScalarCount("pinned = 0 AND kind = 'image'");
+        if (imageCount > imageLimit)
+            removed.AddRange(DeleteOldest("pinned = 0 AND kind = 'image'", imageCount - imageLimit));
+
+        var total = ScalarCount("pinned = 0");
+        if (total > totalLimit)
+            removed.AddRange(DeleteOldest("pinned = 0", total - totalLimit));
+
+        return removed;
+    }
+
+    private int ScalarCount(string where)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = $"SELECT COUNT(*) FROM clips WHERE {where};";
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+
+    private List<(string? Full, string? Thumb)> DeleteOldest(string where, int count)
+    {
+        var removed = new List<(string?, string?)>();
+        if (count <= 0) return removed;
 
         var ids = new List<long>();
 
         using (var sel = _conn.CreateCommand())
         {
-            sel.CommandText = """
-                              SELECT id, image_path, thumb_path FROM clips
-                              WHERE pinned = 0
-                              ORDER BY used_at ASC
-                              LIMIT $n;
-                              """;
-            sel.Parameters.AddWithValue("$n", total - limit);
+            sel.CommandText = $"""
+                               SELECT id, image_path, thumb_path FROM clips
+                               WHERE {where}
+                               ORDER BY used_at ASC
+                               LIMIT $n;
+                               """;
+            sel.Parameters.AddWithValue("$n", count);
 
             using var r = sel.ExecuteReader();
             while (r.Read())

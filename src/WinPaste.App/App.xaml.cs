@@ -283,6 +283,7 @@ public partial class App : System.Windows.Application
         _panel.DeleteRequested += OnDeleteRequested;
         _panel.UndoRequested += OnUndoDelete;
         _panel.NoteRequested += OpenNoteWindow;
+        _panel.PreviewRequested += OnPreviewRequested;
         RefreshPanel();
         Log.Info($"剪贴板监听已启动，已有 {_clips.Snapshot().Count} 条记录。");
     }
@@ -401,6 +402,24 @@ public partial class App : System.Windows.Application
         {
             _clips.AddNote(editor.Result);
             Log.Info($"新增便签 {editor.Result.Length} 字");
+        }
+    }
+
+    /// <summary>打开预览窗口。文字可改，改完写回库。</summary>
+    private void OnPreviewRequested(ClipRecord clip)
+    {
+        if (_clips is null) return;
+        if (Dispatcher.HasShutdownStarted) return;
+
+        HidePanel();
+
+        var window = new PreviewWindow(clip);
+        window.ShowDialog();
+
+        if (window.Saved)
+        {
+            _clips.UpdateText(clip.Id, window.Result);
+            Log.Info($"预览中修改了 #{clip.Id} 的内容，{window.Result.Length} 字");
         }
     }
 
@@ -531,7 +550,7 @@ public partial class App : System.Windows.Application
                 case 2: panel.JumpSelection(false); break;
                 case 3: panel.JumpSelection(true); break;
                 case 4: panel.ActivateSelected(); break;
-                case 5: panel.ActivateSelected(); break; // 空格同样确认
+                case 5: panel.PreviewSelected(); break; // 空格打开预览
             }
         }));
 

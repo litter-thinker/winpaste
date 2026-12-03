@@ -9,10 +9,11 @@ public static class WindowPlacer
     private const int Gap = 8;
 
     /// <summary>
-    /// 底部停靠：贴住鼠标所在显示器的屏幕底部，宽度占满，高度取工作区的 25%。
+    /// 底部停靠：贴住鼠标所在显示器的屏幕底部，左右和底部各留一点空隙，
+    /// 让它看起来是一块浮起来的圆角板子，而不是一条贴死屏幕边的色带。
     /// 返回物理像素。
     /// </summary>
-    public static (int X, int Y, int Width, int Height) BottomDock(int heightPercent = 25)
+    public static (int X, int Y, int Width, int Height) BottomDock(int heightPercent = 25, int sideMargin = 16, int bottomGap = 12)
     {
         var cursor = new POINT();
         var hasCursor = NativeMethods.GetCursorPos(out cursor);
@@ -26,9 +27,12 @@ public static class WindowPlacer
             return (0, 800, 1280, 240);
 
         var work = info.rcWork;
-        var height = Math.Max(180, work.Height * heightPercent / 100);
 
-        return (work.Left, work.Bottom - height, work.Width, height);
+        var targetHeight = Math.Max(200, work.Height * heightPercent / 100);
+        var height = targetHeight - bottomGap;
+        var width = Math.Max(320, work.Width - sideMargin * 2);
+
+        return (work.Left + sideMargin, work.Bottom - bottomGap - height, width, height);
     }
 
     public static (int X, int Y) Place(RECT self)

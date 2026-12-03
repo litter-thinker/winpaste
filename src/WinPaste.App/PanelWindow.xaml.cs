@@ -35,6 +35,12 @@ public partial class PanelWindow : Window
     private static readonly System.Windows.Media.Brush TabIdleFg =
         new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6B, 0x72, 0x80));
 
+    private static readonly System.Windows.Media.Brush SearchIdleBg =
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF4, 0xF5, 0xF7));
+
+    private static readonly System.Windows.Media.Brush SearchIdleBorder =
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE3, 0xE5, 0xE9));
+
     private DateTime _shownAt = DateTime.MinValue;
     private IReadOnlyList<ClipRecord> _clips = Array.Empty<ClipRecord>();
     private bool _showPinned;
@@ -58,6 +64,9 @@ public partial class PanelWindow : Window
 
     /// <summary>用户要求写一条便签（Ctrl+N）。</summary>
     public event Action? NoteRequested;
+
+    /// <summary>用户要求打开预览（空格 / 右键菜单）。</summary>
+    public event Action<ClipRecord>? PreviewRequested;
 
     private readonly System.Windows.Threading.DispatcherTimer _toastTimer = new();
 
@@ -149,6 +158,7 @@ public partial class PanelWindow : Window
         _showNumbers = false;
         _stop = PanelStop.History;
         UpdateTabStyles();
+        UpdateSearchHighlight();
         Render();
     }
 
@@ -190,6 +200,7 @@ public partial class PanelWindow : Window
     private void SwitchTab(bool pinned)
     {
         _stop = pinned ? PanelStop.Favorite : PanelStop.History;
+        UpdateSearchHighlight();
 
         if (_showPinned == pinned) return;
         _showPinned = pinned;
@@ -282,10 +293,21 @@ public partial class PanelWindow : Window
         ApplyStop(StopRing[next]);
     }
 
+    /// <summary>搜索框在「搜索位」时高亮，让用户知道当前轮转到哪儿了。</summary>
+    private void UpdateSearchHighlight()
+    {
+        var active = _stop == PanelStop.Search;
+
+        SearchHost.Background = active ? TabActiveBg : SearchIdleBg;
+        SearchHost.BorderBrush = active ? TabActiveFg : SearchIdleBorder;
+        SearchHost.BorderThickness = new Thickness(active ? 2 : 1);
+    }
+
     private void ApplyStop(PanelStop stop)
     {
         _stop = stop;
         HideNumbers();
+        UpdateSearchHighlight();
 
         switch (stop)
         {
@@ -451,6 +473,16 @@ public partial class PanelWindow : Window
         Toast.Visibility = Visibility.Collapsed;
     }
 
+    /// <summary>空格：打开选中卡片的预览。</summary>
+    public bool PreviewSelected()
+    {
+        var clip = SelectedRecord;
+        if (clip is null) return false;
+
+        PreviewRequested?.Invoke(clip);
+        return true;
+    }
+
     public bool NumbersVisible => _showNumbers;
 
     /// <summary>按住 Alt 时显示序号；对应当前页签里从左到右的顺序。</summary>
@@ -589,7 +621,7 @@ public partial class PanelWindow : Window
                 Height = 3,
                 VerticalAlignment = VerticalAlignment.Top,
                 Background = PinBar,
-                CornerRadius = new CornerRadius(10, 10, 0, 0),
+                CornerRadius = new CornerRadius(14, 14, 0, 0),
                 Margin = new Thickness(-12, -10, -12, 0)
             });
         }
@@ -600,7 +632,7 @@ public partial class PanelWindow : Window
             Margin = new Thickness(0, 0, 12, 0),
             Padding = new Thickness(12, 10, 12, 10),
             VerticalAlignment = VerticalAlignment.Stretch,
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(14),
             Background = CardBg,
             BorderBrush = CardBorder,
             BorderThickness = new Thickness(1),
@@ -637,6 +669,14 @@ public partial class PanelWindow : Window
 
         menu.Opened += (_, _) => _menuOpen = true;
         menu.Closed += (_, _) => _menuOpen = false;
+
+        var previewItem = new MenuItem
+        {
+            Header = "打开预览",
+            Padding = new Thickness(10, 6, 24, 6)
+        };
+        previewItem.Click += (_, _) => PreviewRequested?.Invoke(clip);
+        menu.Items.Add(previewItem);
 
         var pinItem = new MenuItem
         {
@@ -677,7 +717,7 @@ public partial class PanelWindow : Window
         Width = 176,
         Margin = new Thickness(0, 0, 12, 0),
         VerticalAlignment = VerticalAlignment.Stretch,
-        CornerRadius = new CornerRadius(10),
+        CornerRadius = new CornerRadius(14),
         Background = CardBg,
         BorderBrush = CardBorder,
         BorderThickness = new Thickness(1),
@@ -784,12 +824,7 @@ public partial class PanelWindow : Window
                     // 焦点在搜索框时空格是打字，不能抢
                     if (Keyboard.FocusedElement == SearchBox) break;
 
-                    var picked = SelectedRecord;
-                    if (picked is not null)
-                    {
-                        Hide();
-                        CardActivated?.Invoke(picked, true);
-                    }
+                    PreviewSelected();
                     e.Handled = true;
                     return;
                 }
