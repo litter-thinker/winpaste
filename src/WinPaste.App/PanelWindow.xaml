@@ -24,7 +24,7 @@
             <DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.16" Color="#000000" />
         </Border.Effect>
 
-        <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid x:Name="RootGrid" Background="Transparent" Focusable="True" FocusVisualStyle="{x:Null}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />

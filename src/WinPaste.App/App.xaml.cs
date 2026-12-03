@@ -455,34 +455,23 @@ public partial class App : System.Windows.Application
         Log.Info("全局键盘钩子已安装。");
     }
 
-    /// <summary>Alt+D：切到收藏夹。</summary>
+    /// <summary>Alt+D：往左转一格（剪贴板 → 收藏夹 → 搜索 → 剪贴板）。</summary>
     private bool OnAltD()
     {
         if (_panel is null || !_panel.IsVisible) return false;
 
         var panel = _panel;
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            panel.HideNumbers();
-            panel.SwitchToPinned();
-            Log.Info("Alt+D 切到收藏夹");
-        }));
-
+        Dispatcher.BeginInvoke(new Action(panel.CycleBackward));
         return true;
     }
 
-    /// <summary>Alt+F：面板取得焦点，光标进搜索框，可以直接打字。</summary>
+    /// <summary>Alt+F：往右转一格（搜索 → 收藏夹 → 剪贴板 → 搜索）。</summary>
     private bool OnAltF()
     {
         if (_panel is null || !_panel.IsVisible) return false;
 
         var panel = _panel;
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            panel.EnterSearchMode();
-            Log.Info("Alt+F 进入搜索");
-        }));
-
+        Dispatcher.BeginInvoke(new Action(panel.CycleForward));
         return true;
     }
 

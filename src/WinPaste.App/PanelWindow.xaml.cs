@@ -67,6 +67,21 @@ public partial class PanelWindow : Window
     private readonly Dictionary<Border, TextBlock> _badges = new();
 
     /// <summary>
+    /// 面板的三个停靠位，按「搜索 → 收藏夹 → 剪贴板」成环。
+    /// Alt+F 往右转一格，Alt+D 往左转一格。
+    /// </summary>
+    private enum PanelStop
+    {
+        Search,
+        Favorite,
+        History
+    }
+
+    private static readonly PanelStop[] StopRing = { PanelStop.Search, PanelStop.Favorite, PanelStop.History };
+
+    private PanelStop _stop = PanelStop.History;
+
+    /// <summary>
     /// 右键菜单打开中。菜单是独立弹出的窗口，落点在面板矩形之外，
     /// 若不屏蔽全局点击钩子，点菜单项的瞬间面板就会被收起。
     /// </summary>
@@ -132,6 +147,7 @@ public partial class PanelWindow : Window
         PlaceholderText.Visibility = Visibility.Visible;
         _showPinned = false;
         _showNumbers = false;
+        _stop = PanelStop.History;
         UpdateTabStyles();
         Render();
     }
@@ -173,6 +189,8 @@ public partial class PanelWindow : Window
 
     private void SwitchTab(bool pinned)
     {
+        _stop = pinned ? PanelStop.Favorite : PanelStop.History;
+
         if (_showPinned == pinned) return;
         _showPinned = pinned;
         UpdateTabStyles();
@@ -249,10 +267,57 @@ public partial class PanelWindow : Window
     /// <summary>打开面板时直接选中第一张，便于马上用 ←→ 挑、回车确认。</summary>
     public void SelectFirst() => EnterCards(0);
 
-    /// <summary>Alt+D：切到收藏夹。</summary>
-    public void SwitchToPinned()
+    /// <summary>Alt+F：往右转一格。</summary>
+    public void CycleForward() => CycleStop(1);
+
+    /// <summary>Alt+D：往左转一格。</summary>
+    public void CycleBackward() => CycleStop(-1);
+
+    private void CycleStop(int direction)
     {
-        SwitchTab(true);
+        var index = Array.IndexOf(StopRing, _stop);
+        if (index < 0) index = StopRing.Length - 1;
+
+        var next = (index + direction + StopRing.Length) % StopRing.Length;
+        ApplyStop(StopRing[next]);
+    }
+
+    private void ApplyStop(PanelStop stop)
+    {
+        _stop = stop;
+        HideNumbers();
+
+        switch (stop)
+        {
+            case PanelStop.Search:
+                if (_showPinned) { _showPinned = false; UpdateTabStyles(); Render(); }
+                EnterSearchMode();
+                break;
+
+            case PanelStop.Favorite:
+                if (!_showPinned) { _showPinned = true; UpdateTabStyles(); Render(); }
+                SelectFirst();
+                ReleaseSearchFocus();
+                break;
+
+            case PanelStop.History:
+                if (_showPinned) { _showPinned = false; UpdateTabStyles(); Render(); }
+                SelectFirst();
+                ReleaseSearchFocus();
+                break;
+        }
+
+        Log.Info($"面板位置: {stop}");
+    }
+
+    /// <summary>
+    /// 从搜索位转到卡片位时，把光标从搜索框上摘下来。
+    /// 否则方向键会被输入框吃掉，卡片选不动。
+    /// </summary>
+    private void ReleaseSearchFocus()
+    {
+        if (!IsActive) return;
+        Keyboard.Focus(RootGrid);
     }
 
     /// <summary>Alt+F：面板取得焦点并把光标放进搜索框。</summary>
