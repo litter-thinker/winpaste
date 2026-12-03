@@ -191,38 +191,56 @@ public static class NativeMethods
     /// <summary>
     /// 强行把前台交给目标窗口。
     /// Windows 默认禁止后台进程抢前台（前台锁），必须临时把自己的输入队列附加到对方线程上才放行。
-    /// 这是「点击卡片后粘贴不上去」的根因。
+    /// 第二次尝试会先模拟一下 Alt——这是解锁前台锁最有效的老办法。
     /// </summary>
     public static bool ForceForeground(IntPtr hwnd)
     {
-        if (hwnd == IntPtr.Zero) return false;
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
         if (GetForegroundWindow() == hwnd) return true;
-        if (!IsWindow(hwnd)) return false;
 
         if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
 
-        var selfThread = GetCurrentThreadId();
-        var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
-        var targetThread = GetWindowThreadProcessId(hwnd, out _);
-
-        var attachedForeground = false;
-        var attachedTarget = false;
-
-        try
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            if (foregroundThread != 0 && foregroundThread != selfThread)
-                attachedForeground = AttachThreadInput(selfThread, foregroundThread, true);
+            var foreground = GetForegroundWindow();
+            var selfThread = GetCurrentThreadId();
+            var foregroundThread = GetWindowThreadProcessId(foreground, out _);
+            var targetThread = GetWindowThreadProcessId(hwnd, out _);
 
-            if (targetThread != 0 && targetThread != selfThread && targetThread != foregroundThread)
-                attachedTarget = AttachThreadInput(selfThread, targetThread, true);
+            var attachedForeground = false;
+            var attachedTarget = false;
 
-            return SetForegroundWindow(hwnd);
+            try
+            {
+                if (foregroundThread != 0 && foregroundThread != selfThread)
+                    attachedForeground = AttachThreadInput(selfThread, foregroundThread, true);
+
+                if (targetThread != 0 && targetThread != selfThread && targetThread != foregroundThread)
+                    attachedTarget = AttachThreadInput(selfThread, targetThread, true);
+
+                // 第二回合：模拟一次 Alt，解开前台锁
+                if (attempt > 0)
+                {
+                    keybd_event((byte)VK_MENU, 0, 0, UIntPtr.Zero);
+                    keybd_event((byte)VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                }
+
+                SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                if (attachedTarget) AttachThreadInput(selfThread, targetThread, false);
+                if (attachedForeground) AttachThreadInput(selfThread, foregroundThread, false);
+            }
+
+            for (var i = 0; i < 6; i++)
+            {
+                if (GetForegroundWindow() == hwnd) return true;
+                Thread.Sleep(10);
+            }
         }
-        finally
-        {
-            if (attachedTarget) AttachThreadInput(selfThread, targetThread, false);
-            if (attachedForeground) AttachThreadInput(selfThread, foregroundThread, false);
-        }
+
+        return GetForegroundWindow() == hwnd;
     }
 
     [DllImport("user32.dll")]

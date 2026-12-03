@@ -259,38 +259,34 @@ public partial class App : System.Windows.Application
         if (!_clips.CopyToClipboard(clip)) return;
 
         var target = _targetHwnd;
-        Log.Info($"回填 #{clip.Id}（{clip.CharCount} 字），自动粘贴={paste}，目标窗口 0x{target.ToInt64():X}");
 
-        if (!paste || !_settings.PasteOnEnter || target == IntPtr.Zero)
+        if (!paste || !_settings.PasteOnEnter || target == IntPtr.Zero || !NativeMethods.IsWindow(target))
         {
             HidePanel();
             return;
         }
 
-        // 关键顺序：此刻我们刚被点击激活、还是前台，先把前台交还给目标窗口，再隐藏自己。
-        // 反过来做的话，Hide() 之后我们已是后台进程，SetForegroundWindow 会被前台锁拒绝，
-        // 于是 Ctrl+V 发到不知哪里去——表现就是「点了不粘」。
-        var restored = NativeMethods.ForceForeground(target);
-        HidePanel();
-        Log.Info($"前台已交还: {restored}");
+        Log.Info($"回填 #{clip.Id}（{clip.CharCount} 字），目标窗口 0x{target.ToInt64():X}");
 
         Task.Run(() =>
         {
             try
             {
-                // Alt 快选时用户手还按着 Alt，此刻发 Ctrl+V 会变成 Ctrl+Alt+V，
-                // 绝大多数程序不认，等于白发。等 Alt 松开（最多 800ms）再发。
-                for (var i = 0; i < 40 && KeyboardWatcher.IsAltPhysicallyDown(); i++)
-                    Thread.Sleep(20);
+                // ① Alt 还按着时发出去的是 Ctrl+Alt+V，程序不认，必须等松手
+                for (var i = 0; i < 100 && KeyboardWatcher.IsAltPhysicallyDown(); i++)
+                    Thread.Sleep(10);
 
-                Thread.Sleep(40);
+                // ② 先藏面板，让我们的窗口退出前台竞争，Windows 通常会把前台还给上一个窗口
+                Dispatcher.BeginInvoke(new Action(HidePanel));
+                Thread.Sleep(30);
 
-                if (!restored)
-                {
-                    NativeMethods.ForceForeground(target);
-                    Thread.Sleep(60);
-                }
+                // ③ 把前台交还给用户原本在用的窗口
+                if (NativeMethods.ForceForeground(target))
+                    Log.Info("前台已交还");
+                else
+                    Log.Error("前台交还失败，粘贴可能落空");
 
+                // ④ 补一次 Ctrl+V
                 NativeMethods.SendCtrlV();
                 Log.Info("已发送 Ctrl+V");
             }
