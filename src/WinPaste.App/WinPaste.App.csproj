@@ -9,12 +9,14 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>WinPaste.App</RootNamespace>
     <AssemblyName>WinPaste</AssemblyName>
-    <Version>0.1.0</Version>
-    <Product>WinPaste</Product>
-    <Company>WinPaste</Company>
-    <Description>轻量 Windows 剪贴板管理器</Description>
+    <ApplicationIcon>..\..\assets\winpaste.ico</ApplicationIcon>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 同一个 ico 供托盘和窗口复用 -->
+    <Resource Include="..\..\assets\winpaste.ico" Link="Assets\winpaste.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\WinPaste.Core\WinPaste.Core.csproj" />

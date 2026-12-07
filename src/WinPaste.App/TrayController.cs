@@ -85,12 +85,13 @@ public sealed class TrayController : IDisposable
         _menu.Items.Add(glassItem);
 
         _menu.Items.Add(new Forms.ToolStripSeparator());
+        _menu.Items.Add($"关于 WinPaste {AppInfo.Version}", null, (_, _) => ShowAbout());
         _menu.Items.Add("退出", null, (_, _) => onExit());
 
         _icon = new Forms.NotifyIcon
         {
-            Icon = SystemIcons.Application,
-            Text = "WinPaste",
+            Icon = LoadTrayIcon(),
+            Text = $"WinPaste {AppInfo.Version}",
             Visible = true,
             ContextMenuStrip = _menu
         };
@@ -128,5 +129,34 @@ public sealed class TrayController : IDisposable
         _icon.Visible = false;
         _icon.Dispose();
         _menu.Dispose();
+    }
+
+    /// <summary>托盘图标直接用打包进程序的那个 ico，和 exe 图标保持一致。</summary>
+    private static Icon LoadTrayIcon()
+    {
+        try
+        {
+            var resource = System.Windows.Application.GetResourceStream(
+                new Uri("Assets/winpaste.ico", UriKind.Relative));
+
+            if (resource?.Stream is { } stream)
+                return new Icon(stream, new Size(32, 32));
+        }
+        catch
+        {
+            // 取不到就用系统默认，功能不受影响
+        }
+
+        return SystemIcons.Application;
+    }
+
+    private static void ShowAbout()
+    {
+        Forms.MessageBox.Show(
+            $"WinPaste {AppInfo.Version}\n\nWindows 剪贴板历史工具\n\n" +
+            $"热键唤起 · 序号快选 · 收藏夹 · 图片支持\n{AppInfo.RepoUrl}",
+            "关于 WinPaste",
+            Forms.MessageBoxButtons.OK,
+            Forms.MessageBoxIcon.Information);
     }
 }

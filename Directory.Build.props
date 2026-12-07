@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- 版本与产品信息：改版本号只改这一处 -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>WinPaste</Product>
+    <Company>WinPaste</Company>
+    <Authors>WinPaste</Authors>
+    <Copyright>© 2026 WinPaste</Copyright>
+    <Description>Windows 剪贴板历史工具：全局热键唤起、序号快选、收藏夹、图片支持</Description>
+    <NeutralLanguage>zh-CN</NeutralLanguage>
+  </PropertyGroup>
+
+</Project>

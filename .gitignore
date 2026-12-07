@@ -8,3 +8,5 @@ publish-*/
 .vs/
 .idea/
 *.log
+release/
+src/WinPaste.Setup/payload/

@@ -46,6 +46,29 @@ public partial class App : System.Windows.Application
             Log.Init(AppPaths.LogsDir);
             _settings = AppSettings.Load(AppPaths.SettingsPath);
 
+            // 诊断/构建用：生成应用图标（多尺寸 PNG 打包成 ICO）。
+            // 用法：WinPaste.exe --make-icon <输出路径>
+            if (e.Args.Contains("--make-icon"))
+            {
+                var index = Array.IndexOf(e.Args, "--make-icon");
+                var output = index + 1 < e.Args.Length
+                    ? e.Args[index + 1]
+                    : System.IO.Path.Combine(AppContext.BaseDirectory, "winpaste.ico");
+
+                try
+                {
+                    IconGenerator.Write(output);
+                    Log.Info($"图标已生成: {output}");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("生成图标失败", ex);
+                }
+
+                Shutdown();
+                return;
+            }
+
             // 诊断用：验证「弹窗抢焦点后再收起，目标窗口的输入焦点是否恢复」。
             // 用法：WinPaste.exe --selftest-focus
             if (e.Args.Contains("--selftest-focus"))

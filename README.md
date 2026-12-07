@@ -1,12 +1,23 @@
 # WinPaste
 
-Windows 上的剪贴板管理器。对标 macOS 的 Paste，但只做必要的功能，把基础体验做扎实。
+**版本 1.0.0** ｜ Windows 10 / 11 ｜ 单文件免安装运行时
 
-**产品名**：WinPaste ｜ **目录**：`D:\WorkBuddySpaces\OnePaste` ｜ **许可**：MIT（待定）
+Windows 剪贴板历史工具：`Alt+V` 唤起底部面板，序号快选、收藏夹、图片支持，全程不打断当前输入。
 
-> 这是**唯一的项目目录**。任何 AI 接手都写这里，不要在其他位置新建副本。
+## 安装
 
----
+下载 `WinPaste-1.0.0-Setup.exe` 双击安装，默认装到 `%LOCALAPPDATA%\Programs\WinPaste`，
+自动创建开始菜单与桌面快捷方式，并在系统「应用」里登记卸载入口。
+
+不想安装也可以直接用 `dist\WinPaste.exe` 单文件运行。
+
+## 构建
+
+```bash
+./build-release.sh      # 发布主程序 + 打包安装器，产物在 release/
+```
+
+改版本号只需改 `Directory.Build.props` 里的 `<Version>`。
 
 ## 一句话定位
 
