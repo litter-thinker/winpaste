@@ -26,7 +26,9 @@ public sealed class TrayController : IDisposable
         bool autoStartEnabled,
         Action<bool> onAutoStartToggled,
         bool glassEnabled,
-        Action<bool> onGlassToggled)
+        Action<bool> onGlassToggled,
+        bool telemetryEnabled,
+        Action<bool> onTelemetryToggled)
     {
         _menu = new Forms.ContextMenuStrip();
 
@@ -83,6 +85,18 @@ public sealed class TrayController : IDisposable
             onGlassToggled(glassItem.Checked);
         };
         _menu.Items.Add(glassItem);
+
+        var telemetryItem = new Forms.ToolStripMenuItem("发送匿名使用统计")
+        {
+            Checked = telemetryEnabled,
+            CheckOnClick = false
+        };
+        telemetryItem.Click += (_, _) =>
+        {
+            telemetryItem.Checked = !telemetryItem.Checked;
+            onTelemetryToggled(telemetryItem.Checked);
+        };
+        _menu.Items.Add(telemetryItem);
 
         _menu.Items.Add(new Forms.ToolStripSeparator());
         _menu.Items.Add($"关于 WinPaste {AppInfo.Version}", null, (_, _) => ShowAbout());

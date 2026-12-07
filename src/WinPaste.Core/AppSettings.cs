@@ -21,6 +21,12 @@ public sealed class AppSettings
     /// <summary>毛玻璃背景。系统不支持时自动退回纯白。</summary>
     public bool GlassEffect { get; set; } = true;
 
+    /// <summary>匿名设备标识，首次运行时生成，用于统计与将来的授权绑定。与个人身份无关。</summary>
+    public string DeviceId { get; set; } = "";
+
+    /// <summary>是否发送匿名使用统计（设备标识 + 版本号，绝不包含剪贴板内容）。</summary>
+    public bool TelemetryEnabled { get; set; } = true;
+
     public static AppSettings Load(string path)
     {
         try

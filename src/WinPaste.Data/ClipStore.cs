@@ -45,7 +45,37 @@ public sealed class ClipStore : IDisposable
 
         Exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_clips_hash ON clips(hash);");
         Exec("CREATE INDEX IF NOT EXISTS ix_clips_order ON clips(pinned DESC, used_at DESC);");
-        Exec("PRAGMA user_version = 1;");
+
+        MigrateToV2();
+    }
+
+    /// <summary>
+    /// v2：为将来的多设备同步预留字段。
+    /// uid 全局唯一（跨设备不撞车）、updated_at 用于冲突合并、
+    /// deleted_at 做软删除（同步需要墓碑，否则删掉的条目会被另一台设备"复活"）。
+    /// </summary>
+    private void MigrateToV2()
+    {
+        var version = Convert.ToInt32(ScalarRaw("PRAGMA user_version;"));
+        if (version >= 2) return;
+
+        Exec("ALTER TABLE clips ADD COLUMN uid TEXT;");
+        Exec("ALTER TABLE clips ADD COLUMN updated_at INTEGER;");
+        Exec("ALTER TABLE clips ADD COLUMN deleted_at INTEGER;");
+
+        // 存量数据补 uid（随机 16 字节十六进制，等价于 GUID）与 updated_at
+        Exec("UPDATE clips SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL;");
+        Exec("UPDATE clips SET updated_at = used_at WHERE updated_at IS NULL;");
+
+        Exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_clips_uid ON clips(uid);");
+        Exec("PRAGMA user_version = 2;");
+    }
+
+    private object? ScalarRaw(string sql)
+    {
+        using var cmd = _conn.CreateCommand();
+        cmd.CommandText = sql;
+        return cmd.ExecuteScalar();
     }
 
     /// <summary>
@@ -81,8 +111,8 @@ public sealed class ClipStore : IDisposable
 
         using var insert = _conn.CreateCommand();
         insert.CommandText = """
-                             INSERT INTO clips (kind, content, hash, pinned, created_at, used_at, hit_count, char_count, source_app)
-                             VALUES ('text', $c, $h, 0, $now, $now, 1, $len, $src);
+                             INSERT INTO clips (kind, content, hash, pinned, created_at, used_at, hit_count, char_count, source_app, uid, updated_at)
+                             VALUES ('text', $c, $h, 0, $now, $now, 1, $len, $src, lower(hex(randomblob(16))), $now);
                              """;
         insert.Parameters.AddWithValue("$c", text);
         insert.Parameters.AddWithValue("$h", hash);
@@ -155,8 +185,8 @@ public sealed class ClipStore : IDisposable
 
         using var insert = _conn.CreateCommand();
         insert.CommandText = """
-                             INSERT INTO clips (kind, content, hash, pinned, created_at, used_at, hit_count, char_count, source_app)
-                             VALUES ('text', $c, $h, 1, $now, $now, 1, $len, NULL);
+                             INSERT INTO clips (kind, content, hash, pinned, created_at, used_at, hit_count, char_count, source_app, uid, updated_at)
+                             VALUES ('text', $c, $h, 1, $now, $now, 1, $len, NULL, lower(hex(randomblob(16))), $now);
                              SELECT last_insert_rowid();
                              """;
         insert.Parameters.AddWithValue("$c", text);
@@ -179,7 +209,7 @@ public sealed class ClipStore : IDisposable
         if (existing is not null and not DBNull)
         {
             using var bump = _conn.CreateCommand();
-            bump.CommandText = "UPDATE clips SET used_at = $now, hit_count = hit_count + 1 WHERE hash = $h;";
+            bump.CommandText = "UPDATE clips SET used_at = $now, updated_at = $now, hit_count = hit_count + 1 WHERE hash = $h;";
             bump.Parameters.AddWithValue("$now", now);
             bump.Parameters.AddWithValue("$h", hash);
             bump.ExecuteNonQuery();
@@ -188,8 +218,8 @@ public sealed class ClipStore : IDisposable
 
         using var insert = _conn.CreateCommand();
         insert.CommandText = """
-                             INSERT INTO clips (kind, content, image_path, thumb_path, hash, pinned, created_at, used_at, hit_count, char_count)
-                             VALUES ('image', $dims, $full, $thumb, $h, 0, $now, $now, 1, 0);
+                             INSERT INTO clips (kind, content, image_path, thumb_path, hash, pinned, created_at, used_at, hit_count, char_count, uid, updated_at)
+                             VALUES ('image', $dims, $full, $thumb, $h, 0, $now, $now, 1, 0, lower(hex(randomblob(16))), $now);
                              """;
         insert.Parameters.AddWithValue("$dims", $"{width}×{height}");
         insert.Parameters.AddWithValue("$full", fullPath);
@@ -223,7 +253,7 @@ public sealed class ClipStore : IDisposable
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
                               UPDATE clips
-                              SET content = $c, hash = $h, char_count = $len, used_at = $now
+                              SET content = $c, hash = $h, char_count = $len, used_at = $now, updated_at = $now
                               WHERE id = $id;
                               """;
             cmd.Parameters.AddWithValue("$c", text);
@@ -238,7 +268,7 @@ public sealed class ClipStore : IDisposable
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
                               UPDATE clips
-                              SET content = $c, char_count = $len, used_at = $now
+                              SET content = $c, char_count = $len, used_at = $now, updated_at = $now
                               WHERE id = $id;
                               """;
             cmd.Parameters.AddWithValue("$c", text);

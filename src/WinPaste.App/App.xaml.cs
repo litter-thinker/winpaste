@@ -46,6 +46,16 @@ public partial class App : System.Windows.Application
             Log.Init(AppPaths.LogsDir);
             _settings = AppSettings.Load(AppPaths.SettingsPath);
 
+            // 匿名设备标识：首次运行生成一次，之后一直沿用。与个人身份无关。
+            if (string.IsNullOrWhiteSpace(_settings.DeviceId))
+            {
+                _settings.DeviceId = Guid.NewGuid().ToString("D");
+                _settings.Save(AppPaths.SettingsPath);
+            }
+
+            Telemetry.DeviceId = _settings.DeviceId;
+            Telemetry.Enabled = _settings.TelemetryEnabled;
+
             // 诊断/构建用：生成应用图标（多尺寸 PNG 打包成 ICO）。
             // 用法：WinPaste.exe --make-icon <输出路径>
             if (e.Args.Contains("--make-icon"))
@@ -228,7 +238,9 @@ public partial class App : System.Windows.Application
             _settings.AutoStart,
             OnAutoStartToggled,
             _settings.GlassEffect,
-            OnGlassToggled);
+            OnGlassToggled,
+            _settings.TelemetryEnabled,
+            OnTelemetryToggled);
     }
 
     private void RegisterHotkey()
@@ -517,6 +529,14 @@ public partial class App : System.Windows.Application
             _clips.UpdateText(clip.Id, window.Result);
             Log.Info($"预览中修改了 #{clip.Id} 的内容，{window.Result.Length} 字");
         }
+    }
+
+    private void OnTelemetryToggled(bool enabled)
+    {
+        _settings.TelemetryEnabled = enabled;
+        _settings.Save(AppPaths.SettingsPath);
+        Telemetry.Enabled = enabled;
+        Log.Info($"匿名统计: {(enabled ? "开启" : "关闭")}");
     }
 
     private void OnGlassToggled(bool enabled)
