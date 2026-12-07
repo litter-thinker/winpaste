@@ -22,6 +22,7 @@ public partial class App : System.Windows.Application
     private ClipService? _clips;
     private MouseClickWatcher? _mouseWatcher;
     private KeyboardWatcher? _keyboardWatcher;
+    private IntPtr _savedFocus;
     private AppSettings _settings = new();
     private HotkeyPreset _currentPreset = HotkeyPresets.Default;
     private IntPtr _targetHwnd;
@@ -44,6 +45,15 @@ public partial class App : System.Windows.Application
             AppPaths.Ensure();
             Log.Init(AppPaths.LogsDir);
             _settings = AppSettings.Load(AppPaths.SettingsPath);
+
+            // 诊断用：验证「弹窗抢焦点后再收起，目标窗口的输入焦点是否恢复」。
+            // 用法：WinPaste.exe --selftest-focus
+            if (e.Args.Contains("--selftest-focus"))
+            {
+                RunFocusSelfTest();
+                Shutdown();
+                return;
+            }
 
             // 诊断用：往剪贴板放一张测试图，验证图片收录链路。
             // 用法：先让主程序跑着，再运行 WinPaste.exe --selftest-image
@@ -339,22 +349,34 @@ public partial class App : System.Windows.Application
                 for (var i = 0; i < 100 && KeyboardWatcher.IsAltPhysicallyDown(); i++)
                     Thread.Sleep(10);
 
-                // ② 先把前台交还，面板仍在但不当前台，不参与窗口竞争。
-                //    之前是「先藏面板再抢前台」——藏掉一个前台窗口后，Windows 会把前台
-                //    随便给一个窗口，随后的 SetForegroundWindow 就容易被拒。
-                var restored = NativeMethods.ForceForeground(target);
-                Log.Info(restored ? "前台已交还" : "前台交还失败");
+                // ② 先收面板，让 Windows 自己把前台还给上一个窗口。
+                //    关键区别：系统恢复激活时会一并恢复目标窗口内部的焦点控件（比如搜索框里的光标），
+                //    而程序调 SetForegroundWindow 只把窗口拉到前台，控件焦点不一定回来 ——
+                //    那样 Ctrl+V 发出去了也没人接收，表现就是「粘不上」。
+                Dispatcher.Invoke(new Action(HidePanel));
+                Thread.Sleep(80);
 
-                if (!restored)
+                // ③ 万一前台没回到目标窗口，用 Alt+Tab 那种切换方式再抢一次
+                if (NativeMethods.GetForegroundWindow() != target)
                 {
-                    Dispatcher.BeginInvoke(new Action(HidePanel));
-                    Thread.Sleep(40);
-                    restored = NativeMethods.ForceForeground(target);
-                    Log.Info(restored ? "藏面板后交还成功" : "仍交还失败");
+                    NativeMethods.SwitchToThisWindow(target, true);
+                    Thread.Sleep(120);
+                    Log.Info($"切换后前台 0x{NativeMethods.GetForegroundWindow().ToInt64():X}");
                 }
 
-                // ③ 给窗口一点时间真正拿到焦点，再注入按键
-                Thread.Sleep(60);
+                // ④ 诊断：目标窗口里到底是谁拿着键盘焦点
+                var focus = NativeMethods.GetFocusedControl(target);
+                Log.Info($"目标线程焦点控件 0x{focus.Focus.ToInt64():X} 类名=[{focus.ClassName}]");
+
+                // ⑤ 把唤起时记下的那个控件焦点还回去。
+                //    面板抢过焦点后，某些程序（比如资源管理器的搜索框）不会自动恢复控件焦点，
+                //    Ctrl+V 就到了窗口但没人接收。这里显式还原。
+                if (_savedFocus != IntPtr.Zero && focus.Focus != _savedFocus)
+                {
+                    var restoredFocus = NativeMethods.RestoreFocus(target, _savedFocus);
+                    Log.Info(restoredFocus ? "控件焦点已还原" : "控件焦点还原失败");
+                    Thread.Sleep(40);
+                }
 
                 // ⑤ 注入前再确认一次前台真的是目标窗口，不是就再抢一次
                 var foregroundNow = NativeMethods.GetForegroundWindow();
@@ -370,15 +392,55 @@ public partial class App : System.Windows.Application
                 Log.Info(ok
                     ? $"已发送 Ctrl+V，前台 0x{NativeMethods.GetForegroundWindow().ToInt64():X}"
                     : "Ctrl+V 注入被拒绝，可能目标程序权限更高");
-
-                // ⑦ 粘完再收面板：隐藏动作会触发窗口激活变更，放在粘贴之后最安全
-                Dispatcher.BeginInvoke(new Action(HidePanel));
             }
             catch (Exception ex)
             {
                 Log.Error("自动粘贴失败", ex);
             }
         });
+    }
+
+    /// <summary>
+    /// 焦点恢复自检：记事本在前台 → 弹一个会激活的窗口 → 收起 → 看记事本的输入焦点还在不在。
+    /// 这决定了「点卡片后粘贴不上」到底是前台问题还是控件焦点问题。
+    /// </summary>
+    private static void RunFocusSelfTest()
+    {
+        var temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wp_focus_test.txt");
+        System.IO.File.WriteAllText(temp, "");
+
+        var proc = System.Diagnostics.Process.Start("notepad.exe", $"\"{temp}\"");
+        Thread.Sleep(2000);
+
+        var target = NativeMethods.GetForegroundWindow();
+        var before = NativeMethods.GetFocusedControl(target);
+
+        var probe = new Window
+        {
+            Width = 240,
+            Height = 120,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            Topmost = true,
+            Content = new System.Windows.Controls.TextBlock { Text = "probe" }
+        };
+
+        probe.Show();
+        probe.Activate();
+        Thread.Sleep(400);
+
+        probe.Hide();
+        Thread.Sleep(400);
+
+        var after = NativeMethods.GetFocusedControl(target);
+        var foreground = NativeMethods.GetForegroundWindow();
+
+        Log.Info($"焦点自检: 目标 0x{target.ToInt64():X}");
+        Log.Info($"焦点自检: 抢焦点前 焦点控件类名=[{before.ClassName}]");
+        Log.Info($"焦点自检: 收起后   焦点控件类名=[{after.ClassName}]  前台 0x{foreground.ToInt64():X}");
+
+        try { proc?.Kill(); } catch { }
+        try { System.IO.File.Delete(temp); } catch { }
     }
 
     /// <summary>把设置里的开机自启同步到注册表。启动时跑一次，开关时跑一次。</summary>
@@ -677,6 +739,11 @@ public partial class App : System.Windows.Application
             // 记下唤起前的窗口，回车粘贴要还给它
             var foreground = NativeMethods.GetForegroundWindow();
             if (foreground != IntPtr.Zero && foreground != _hwnd) _targetHwnd = foreground;
+
+            // 同时记下它内部哪个控件握着键盘焦点，粘之前要还回去
+            _savedFocus = _targetHwnd == IntPtr.Zero
+                ? IntPtr.Zero
+                : NativeMethods.GetFocusedControl(_targetHwnd).Focus;
 
             _panel.SetClips(_clips?.Snapshot() ?? Array.Empty<ClipRecord>());
             _panel.PrepareForShow();

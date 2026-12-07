@@ -336,4 +336,75 @@ public static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public int cbSize;
+        public int flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetFocus(IntPtr hWnd);
+
+    /// <summary>
+    /// 把键盘焦点还给目标窗口里的某个控件。
+    /// 跨线程设置焦点必须先把输入队列挂到对方线程上，否则 SetFocus 直接失败。
+    /// </summary>
+    public static bool RestoreFocus(IntPtr targetWindow, IntPtr focusControl)
+    {
+        if (focusControl == IntPtr.Zero || !IsWindow(focusControl)) return false;
+        if (GetForegroundWindow() != targetWindow) return false;
+
+        var targetThread = GetWindowThreadProcessId(targetWindow, out _);
+        var selfThread = GetCurrentThreadId();
+        var attached = false;
+
+        try
+        {
+            if (targetThread != 0 && targetThread != selfThread)
+                attached = AttachThreadInput(selfThread, targetThread, true);
+
+            return SetFocus(focusControl) == focusControl;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(selfThread, targetThread, false);
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    /// <summary>取目标窗口所在线程里「当前拥有键盘焦点的那个控件」，用于诊断粘贴为什么没落点。</summary>
+    public static (IntPtr Focus, string ClassName) GetFocusedControl(IntPtr hwnd)
+    {
+        var threadId = GetWindowThreadProcessId(hwnd, out _);
+        if (threadId == 0) return (IntPtr.Zero, "");
+
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (!GetGUIThreadInfo(threadId, ref info)) return (IntPtr.Zero, "");
+
+        var name = new System.Text.StringBuilder(256);
+        if (info.hwndFocus != IntPtr.Zero) GetClassName(info.hwndFocus, name, name.Capacity);
+
+        return (info.hwndFocus, name.ToString());
+    }
 }
