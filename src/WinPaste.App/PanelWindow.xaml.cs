@@ -41,6 +41,14 @@ public partial class PanelWindow : Window
     private static readonly System.Windows.Media.Brush SearchIdleBorder =
         new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE6, 0xE8, 0xEC));
 
+    /// <summary>选中卡片的淡蓝底，给一点颜色但不抢内容。</summary>
+    private static readonly System.Windows.Media.Brush SelectedBg =
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF4, 0xF8, 0xFF));
+
+    /// <summary>图片卡的标注色，和文字卡区分开。</summary>
+    private static readonly System.Windows.Media.Brush AccentImage =
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x7C, 0x5C, 0xE0));
+
     private DateTime _shownAt = DateTime.MinValue;
     private IReadOnlyList<ClipRecord> _clips = Array.Empty<ClipRecord>();
     private bool _showPinned;
@@ -502,6 +510,7 @@ public partial class PanelWindow : Window
             var active = _inCards && i == _selected;
             card.BorderBrush = active ? PinBar : CardBorder;
             card.BorderThickness = new Thickness(active ? 2 : 1);
+            card.Background = active ? SelectedBg : _cardBg;
         }
 
         if (_inCards && _selected >= 0 && _selected < _visible.Count)
@@ -673,7 +682,7 @@ public partial class PanelWindow : Window
         {
             Text = isImage ? $"图片 {clip.Content}" : RelativeTime(clip.UsedAt),
             FontSize = 11,
-            Foreground = TextMinor,
+            Foreground = isImage ? AccentImage : TextMinor,
             Margin = new Thickness(0, 8, 0, 0)
         };
 
@@ -710,18 +719,6 @@ public partial class PanelWindow : Window
         };
 
         content.Children.Add(badge);
-
-        if (clip.Pinned)
-        {
-            content.Children.Add(new Border
-            {
-                Height = 3,
-                VerticalAlignment = VerticalAlignment.Top,
-                Background = PinBar,
-                CornerRadius = new CornerRadius(3),
-                Margin = new Thickness(0, -6, 0, 0)
-            });
-        }
 
         var card = new Border
         {

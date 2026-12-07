@@ -339,18 +339,21 @@ public partial class App : System.Windows.Application
                 for (var i = 0; i < 100 && KeyboardWatcher.IsAltPhysicallyDown(); i++)
                     Thread.Sleep(10);
 
-                // ② 先藏面板，让我们的窗口退出前台竞争，Windows 通常会把前台还给上一个窗口
-                Dispatcher.BeginInvoke(new Action(HidePanel));
-                Thread.Sleep(30);
+                // ② 先把前台交还，面板仍在但不当前台，不参与窗口竞争。
+                //    之前是「先藏面板再抢前台」——藏掉一个前台窗口后，Windows 会把前台
+                //    随便给一个窗口，随后的 SetForegroundWindow 就容易被拒。
+                var restored = NativeMethods.ForceForeground(target);
+                Log.Info(restored ? "前台已交还" : "前台交还失败");
 
-                // ③ 把前台交还给用户原本在用的窗口
-                if (NativeMethods.ForceForeground(target))
-                    Log.Info("前台已交还");
-                else
-                    Log.Error("前台交还失败，粘贴可能落空");
+                if (!restored)
+                {
+                    Dispatcher.BeginInvoke(new Action(HidePanel));
+                    Thread.Sleep(40);
+                    restored = NativeMethods.ForceForeground(target);
+                    Log.Info(restored ? "藏面板后交还成功" : "仍交还失败");
+                }
 
-                // ④ 给窗口一点时间真正拿到焦点，再注入按键。
-                //    之前 3ms 就发，目标窗口还没接过输入，按键等于打空。
+                // ③ 给窗口一点时间真正拿到焦点，再注入按键
                 Thread.Sleep(60);
 
                 // ⑤ 注入前再确认一次前台真的是目标窗口，不是就再抢一次
@@ -367,6 +370,9 @@ public partial class App : System.Windows.Application
                 Log.Info(ok
                     ? $"已发送 Ctrl+V，前台 0x{NativeMethods.GetForegroundWindow().ToInt64():X}"
                     : "Ctrl+V 注入被拒绝，可能目标程序权限更高");
+
+                // ⑦ 粘完再收面板：隐藏动作会触发窗口激活变更，放在粘贴之后最安全
+                Dispatcher.BeginInvoke(new Action(HidePanel));
             }
             catch (Exception ex)
             {
