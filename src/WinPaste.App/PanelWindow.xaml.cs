@@ -12,10 +12,10 @@ namespace WinPaste.App;
 public partial class PanelWindow : Window
 {
     private static readonly System.Windows.Media.Brush CardBg =
-        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFA, 0xFA, 0xFB));
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF));
 
     private static readonly System.Windows.Media.Brush CardBorder =
-        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE8, 0xEA, 0xED));
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xEF, 0xF1, 0xF4));
 
     private static readonly System.Windows.Media.Brush TextMain =
         new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1F, 0x23, 0x29));
@@ -36,10 +36,10 @@ public partial class PanelWindow : Window
         new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6B, 0x72, 0x80));
 
     private static readonly System.Windows.Media.Brush SearchIdleBg =
-        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF4, 0xF5, 0xF7));
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF));
 
     private static readonly System.Windows.Media.Brush SearchIdleBorder =
-        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE3, 0xE5, 0xE9));
+        new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE6, 0xE8, 0xEC));
 
     private DateTime _shownAt = DateTime.MinValue;
     private IReadOnlyList<ClipRecord> _clips = Array.Empty<ClipRecord>();
@@ -135,6 +135,9 @@ public partial class PanelWindow : Window
 
         HistoryTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
         PinnedTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
+
+        // 卡片保持圆角正方形：宽度跟随可用高度，圆角按比例缩放
+        CardHost.SizeChanged += (_, _) => UpdateCardSizes();
 
         // 顶部拖动条：改高度，底边保持不动
         ResizeHandle.MouseLeftButtonDown += (_, e) =>
@@ -282,11 +285,11 @@ public partial class PanelWindow : Window
         var ok = enabled && handle != IntPtr.Zero && GlassEffect.TryEnable(handle);
 
         PanelBorder.Background = ok
-            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF))
+            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF))
             : System.Windows.Media.Brushes.White;
 
         PanelBorder.BorderBrush = ok
-            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF))
+            ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF))
             : CardBorder;
 
         _cardBg = ok
@@ -295,6 +298,25 @@ public partial class PanelWindow : Window
 
         Render();
         return ok;
+    }
+
+    /// <summary>
+    /// 让每张卡片变成圆角正方形：宽度 = 卡片行可用高度，圆角随之等比缩放。
+    /// 面板高度被拖动时也会跟着重算，形状始终不变。
+    /// </summary>
+    private void UpdateCardSizes()
+    {
+        var side = CardHost.ActualHeight;
+        if (side < 96) return;
+
+        side -= 1;
+        var radius = Math.Clamp(side * 0.12, 10, 26);
+
+        foreach (var child in CardHost.Children.OfType<Border>())
+        {
+            child.Width = side;
+            child.CornerRadius = new CornerRadius(radius);
+        }
     }
 
     /// <summary>渲染当前页签。左键「剪贴板」= 历史，右键「固定」= 常驻条目。</summary>
@@ -326,6 +348,7 @@ public partial class PanelWindow : Window
         }
 
         ApplyFilter(SearchBox.Text);
+        UpdateCardSizes();
     }
 
     /// <summary>按搜索词做不区分大小写的子串过滤，纯内存操作。</summary>
@@ -695,8 +718,8 @@ public partial class PanelWindow : Window
                 Height = 3,
                 VerticalAlignment = VerticalAlignment.Top,
                 Background = PinBar,
-                CornerRadius = new CornerRadius(14, 14, 0, 0),
-                Margin = new Thickness(-12, -10, -12, 0)
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, -6, 0, 0)
             });
         }
 
@@ -717,6 +740,16 @@ public partial class PanelWindow : Window
         };
 
         _badges[card] = badgeText;
+
+        // 卡片自带柔和投影，从玻璃底板上「浮」起来
+        card.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = 14,
+            ShadowDepth = 3,
+            Direction = 270,
+            Opacity = 0.10,
+            Color = System.Windows.Media.Color.FromRgb(0x0F, 0x17, 0x28)
+        };
 
         card.MouseLeftButtonDown += (_, e) => e.Handled = true;
         card.MouseLeftButtonUp += (_, e) =>

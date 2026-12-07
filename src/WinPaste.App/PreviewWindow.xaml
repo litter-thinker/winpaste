@@ -25,7 +25,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="2,0,0,12">
+            <Grid x:Name="HeaderArea" Grid.Row="0" Margin="2,0,0,12" Background="Transparent">
                 <TextBlock x:Name="TitleText"
                            Text="预览"
                            FontSize="13"

@@ -52,10 +52,12 @@ public partial class PreviewWindow : Window
         SaveButton.MouseLeftButtonUp += (_, e) => { e.Handled = true; Commit(); };
         CancelButton.MouseLeftButtonUp += (_, e) => { e.Handled = true; Close(); };
 
-        MouseLeftButtonDown += (_, e) =>
+        // 只让标题区拖动窗口。
+        // 之前是在整个窗口上挂 DragMove，它会进入模态拖拽循环，
+        // 把按钮的 MouseLeftButtonUp 直接吞掉——表现就是「点保存/关闭没反应」。
+        HeaderArea.MouseLeftButtonDown += (_, e) =>
         {
-            if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not System.Windows.Controls.TextBox)
-                DragMove();
+            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
         };
 
         Loaded += (_, _) =>

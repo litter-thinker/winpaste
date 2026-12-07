@@ -15,8 +15,8 @@ public partial class NoteWindow : Window
         SaveButton.MouseLeftButtonUp += (_, e) => { e.Handled = true; Commit(); };
         CancelButton.MouseLeftButtonUp += (_, e) => { e.Handled = true; Close(); };
 
-        // 无标题栏，靠拖拽窗口主体移动
-        MouseLeftButtonDown += (_, e) =>
+        // 只在标题区拖动，避免 DragMove 吞掉按钮点击
+        HeaderArea.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ButtonState == MouseButtonState.Pressed) DragMove();
         };

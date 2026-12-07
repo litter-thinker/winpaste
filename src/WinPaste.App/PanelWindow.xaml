@@ -17,12 +17,12 @@
         Opacity="1">
 
     <Border x:Name="PanelBorder"
-            CornerRadius="20"
+            CornerRadius="24"
             Background="#FFFFFF"
-            BorderBrush="#E3E5E9"
+            BorderBrush="#B3FFFFFF"
             BorderThickness="1">
         <Border.Effect>
-            <DropShadowEffect BlurRadius="28" ShadowDepth="4" Opacity="0.18" Color="#000000" />
+            <DropShadowEffect BlurRadius="44" ShadowDepth="10" Opacity="0.20" Color="#000000" />
         </Border.Effect>
 
         <Grid x:Name="RootGrid" Background="Transparent" Focusable="True" FocusVisualStyle="{x:Null}">
@@ -34,7 +34,7 @@
             <StackPanel Grid.Row="0"
                         Orientation="Horizontal"
                         HorizontalAlignment="Center"
-                        Margin="0,18,0,0">
+                        Margin="0,22,0,0">
 
                 <Border x:Name="HistoryTab"
                         Width="92"
@@ -55,8 +55,8 @@
                         Width="520"
                         Height="40"
                         CornerRadius="10"
-                        Background="#F4F5F7"
-                        BorderBrush="#E3E5E9"
+                        Background="#FFFFFF"
+                        BorderBrush="#E6E8EC"
                         BorderThickness="1">
                     <Grid Margin="14,0,14,0">
                         <TextBlock x:Name="PlaceholderText"
@@ -92,7 +92,7 @@
             </StackPanel>
 
             <ScrollViewer Grid.Row="1"
-                          Margin="24,14,24,18"
+                          Margin="28,16,28,20"
                           HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Disabled"
                           PanningMode="HorizontalOnly">

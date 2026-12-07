@@ -25,11 +25,13 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0"
+            <TextBlock x:Name="HeaderArea"
+                       Grid.Row="0"
                        Text="写一条便签（保存后自动固定，不会被自动清理）"
                        FontSize="13"
                        Foreground="#6B7280"
-                       Margin="2,0,0,12" />
+                       Margin="2,0,0,12"
+                       Background="Transparent" />
 
             <Border Grid.Row="1"
                     CornerRadius="8"
