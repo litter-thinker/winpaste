@@ -46,6 +46,7 @@ public static class NativeMethods
     public const uint MOD_NOREPEAT = 0x4000;
 
     public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
 
@@ -356,6 +357,37 @@ public static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+    public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_NOACTIVATE = 0x08000000;
+    public const uint SWP_FRAMECHANGED = 0x0020;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    /// <summary>
+    /// 设置窗口是否「永不抢焦点」。
+    /// 开启后点击窗口不会激活它，前台窗口的输入焦点原封不动 ——
+    /// 这是剪贴板工具点卡片能粘进原输入框的关键。
+    /// </summary>
+    public static void SetNoActivate(IntPtr hwnd, bool noActivate)
+    {
+        if (hwnd == IntPtr.Zero) return;
+
+        var style = GetWindowLong(hwnd, GWL_EXSTYLE);
+        var updated = noActivate
+            ? style | WS_EX_NOACTIVATE
+            : style & ~WS_EX_NOACTIVATE;
+
+        if (updated == style) return;
+
+        SetWindowLong(hwnd, GWL_EXSTYLE, updated);
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 
     [DllImport("user32.dll")]
     public static extern IntPtr SetFocus(IntPtr hWnd);

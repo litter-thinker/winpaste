@@ -133,12 +133,12 @@ public partial class PanelWindow : Window
         // 所以这个处理器只会在真正的空白区域触发。
         RootGrid.MouseLeftButtonUp += (_, _) => Hide();
 
-        // 面板打开时不抢焦点，所以要输入必须自己点搜索框
+        // 面板默认不抢焦点，所以要点搜索框时才临时允许激活
         SearchHost.MouseLeftButtonDown += (_, e) => e.Handled = true;
         SearchHost.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            FocusSearch();
+            EnterSearchMode();
         };
 
         HistoryTab.MouseLeftButtonDown += (_, e) => e.Handled = true;
@@ -211,6 +211,9 @@ public partial class PanelWindow : Window
     /// <summary>每次唤起都从「干净状态」开始：清空搜索词，回到剪贴板页签。</summary>
     public void PrepareForShow()
     {
+        // 每次唤起都从「不抢焦点」状态开始
+        LockNoActivate();
+
         SearchBox.Text = string.Empty;
         PlaceholderText.Visibility = Visibility.Visible;
         _showPinned = false;
@@ -219,6 +222,8 @@ public partial class PanelWindow : Window
         UpdateTabStyles();
         UpdateSearchHighlight();
         Render();
+
+        Log.Info($"面板不抢焦点: {_noActivateConfirmed}");
     }
 
     /// <summary>
@@ -447,12 +452,33 @@ public partial class PanelWindow : Window
         Keyboard.Focus(RootGrid);
     }
 
+    /// <summary>
+    /// 锁定「永不抢焦点」。面板默认就是这个状态：
+    /// 点卡片、点页签都不会把焦点从用户正在输入的框里夺走，
+    /// 粘贴时前台窗口的输入焦点原封不动，Ctrl+V 才能落到正确的控件上。
+    /// </summary>
+    public void LockNoActivate()
+    {
+        NativeMethods.SetNoActivate(Handle, true);
+
+        var style = NativeMethods.GetWindowLong(Handle, NativeMethods.GWL_EXSTYLE);
+        _noActivateConfirmed = (style & NativeMethods.WS_EX_NOACTIVATE) != 0;
+    }
+
+    private bool _noActivateConfirmed;
+
     /// <summary>Alt+F：面板取得焦点并把光标放进搜索框。</summary>
     public void EnterSearchMode()
     {
         HideNumbers();
+
+        // 搜索必须能打字，只能临时允许激活
+        NativeMethods.SetNoActivate(Handle, false);
+
         if (!IsActive) Activate();
-        FocusSearch();
+
+        Dispatcher.BeginInvoke(new Action(FocusSearch),
+            System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private void EnterCards(int index)

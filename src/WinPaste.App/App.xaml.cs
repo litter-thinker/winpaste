@@ -816,6 +816,9 @@ public partial class App : System.Windows.Application
     {
         _panel?.HideNumbers();
         _panel?.Hide();
+
+        // 收起后立刻锁回「永不抢焦点」，下次唤起不会打断用户输入
+        _panel?.LockNoActivate();
     }
 
     private void StartShowListener()
