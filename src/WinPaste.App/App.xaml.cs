@@ -22,7 +22,8 @@ public partial class App : System.Windows.Application
     private PanelWindow? _panel;
     private TrayController? _tray;
     private HotkeyManager? _hotkey;
-    private HwndSource? _hwndSource;
+    private HwndSource? _messageSource;
+    private IntPtr _panelHwnd;
     private ClipService? _clips;
     private MouseClickWatcher? _mouseWatcher;
     private KeyboardWatcher? _keyboardWatcher;
@@ -175,6 +176,7 @@ public partial class App : System.Windows.Application
 
             StartShowListener();
             CreatePanel();
+            CreateMessageWindow();
             StartOutsideClickWatcher();
             StartKeyboardWatcher();
             CreateTray();
@@ -254,8 +256,31 @@ public partial class App : System.Windows.Application
         _panel.Show();
         _panel.Hide();
         _panel.Opacity = 1;
-        _hwnd = _panel.Handle;
-        Log.Info($"面板已预热，句柄 0x{_hwnd.ToInt64():X}。");
+        _panelHwnd = _panel.Handle;
+        Log.Info($"面板已预热，句柄 0x{_panelHwnd.ToInt64():X}。");
+    }
+
+    /// <summary>
+    /// 建一个只收消息、不显示的窗口，专门承载热键与剪贴板监听。
+    /// 这样面板窗口将来重建（换主题、换布局）也不会把热键弄丢。
+    /// </summary>
+    private void CreateMessageWindow()
+    {
+        var parameters = new HwndSourceParameters("WinPasteMessageWindow")
+        {
+            Width = 0,
+            Height = 0,
+            WindowStyle = 0
+        };
+
+        // HWND_MESSAGE = -3，只收消息的窗口
+        parameters.ParentWindow = (IntPtr)(-3);
+
+        _messageSource = new HwndSource(parameters);
+        _messageSource.AddHook(WndProc);
+        _hwnd = _messageSource.Handle;
+
+        Log.Info($"消息窗口已创建，句柄 0x{_hwnd.ToInt64():X}。");
     }
 
     private void CreateTray()
@@ -282,9 +307,7 @@ public partial class App : System.Windows.Application
 
     private void RegisterHotkey()
     {
-        _hwndSource = HwndSource.FromHwnd(_hwnd);
-        _hwndSource?.AddHook(WndProc);
-
+        // 热键挂在消息窗口上，与面板窗口解耦
         _hotkey = new HotkeyManager(_hwnd, HotkeyId);
 
         // 用户选的键可能被别的程序占了，依次回退，确保总有一个能用。
@@ -833,8 +856,8 @@ public partial class App : System.Windows.Application
         // 右键菜单弹出时，它的落点在面板矩形之外；不跳过就会在点菜单项时把面板关掉
         if (_panel.IsMenuOpen) return;
 
-        if (_hwnd == IntPtr.Zero) return;
-        if (!NativeMethods.GetWindowRect(_hwnd, out var rect)) return;
+        if (_panelHwnd == IntPtr.Zero) return;
+        if (!NativeMethods.GetWindowRect(_panelHwnd, out var rect)) return;
 
         var inside = x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom;
         if (!inside) HidePanel();
@@ -874,7 +897,7 @@ public partial class App : System.Windows.Application
         {
             // 记下唤起前的窗口，回车粘贴要还给它
             var foreground = NativeMethods.GetForegroundWindow();
-            if (foreground != IntPtr.Zero && foreground != _hwnd) _targetHwnd = foreground;
+            if (foreground != IntPtr.Zero && foreground != _panelHwnd) _targetHwnd = foreground;
 
             // 同时记下它内部哪个控件握着键盘焦点，粘之前要还回去
             _savedFocus = _targetHwnd == IntPtr.Zero
@@ -973,7 +996,8 @@ public partial class App : System.Windows.Application
         try
         {
             _hotkey?.Unregister();
-            _hwndSource?.RemoveHook(WndProc);
+            _messageSource?.RemoveHook(WndProc);
+            _messageSource?.Dispose();
             if (_hwnd != IntPtr.Zero) NativeMethods.RemoveClipboardFormatListener(_hwnd);
         }
         catch (Exception ex)
