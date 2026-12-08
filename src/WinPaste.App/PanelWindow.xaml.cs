@@ -347,8 +347,8 @@ public partial class PanelWindow : Window
         {
             CardHost.Children.Add(BuildEmptyCard(
                 _showPinned
-                    ? "收藏夹还是空的。\n在历史里右键卡片，选「添加到收藏夹」"
-                    : "复制点什么试试"));
+                    ? "收藏夹还是空的\n在历史里右键卡片，选「添加到收藏夹」"
+                    : "还没有内容\n复制点什么试试\n\nAlt+V 唤起 · Alt+数字 快选"));
         }
         else
         {
@@ -364,16 +364,22 @@ public partial class PanelWindow : Window
         UpdateCardSizes();
     }
 
-    /// <summary>按搜索词做不区分大小写的子串过滤，纯内存操作。</summary>
+    /// <summary>
+    /// 搜索：空格分隔多个关键词，全部命中才算命中（AND），不区分大小写。
+    /// 纯内存操作，200 条以内无感。
+    /// </summary>
     private void ApplyFilter(string keyword)
     {
-        var k = (keyword ?? "").Trim();
+        var terms = (keyword ?? "")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         _visible.Clear();
 
         foreach (var (card, record) in _cards)
         {
-            var hit = k.Length == 0 ||
-                      (record.Content?.Contains(k, StringComparison.OrdinalIgnoreCase) ?? false);
+            var text = record.Content ?? "";
+            var hit = terms.Length == 0 ||
+                      terms.All(t => text.Contains(t, StringComparison.OrdinalIgnoreCase));
 
             card.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
             if (hit) _visible.Add(card);
