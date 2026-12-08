@@ -3,6 +3,10 @@ using System.Windows;
 using System.Windows.Interop;
 using WinPaste.Core;
 using WinPaste.Data;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+using MessageBoxResult = System.Windows.MessageBoxResult;
 using WinPaste.Platform;
 
 namespace WinPaste.App;
@@ -240,7 +244,9 @@ public partial class App : System.Windows.Application
             _settings.GlassEffect,
             OnGlassToggled,
             _settings.TelemetryEnabled,
-            OnTelemetryToggled);
+            OnTelemetryToggled,
+            OnCheckUpdate,
+            OnFeedback);
     }
 
     private void RegisterHotkey()
@@ -528,6 +534,62 @@ public partial class App : System.Windows.Application
         {
             _clips.UpdateText(clip.Id, window.Result);
             Log.Info($"预览中修改了 #{clip.Id} 的内容，{window.Result.Length} 字");
+        }
+    }
+
+    /// <summary>检查更新：读 version.json，比对版本，确认后下载并启动安装程序。</summary>
+    private async void OnCheckUpdate()
+    {
+        var (info, error) = await UpdateChecker.CheckAsync(_settings.UpdateEndpoint);
+
+        if (error is not null)
+        {
+            MessageBox.Show(error, "检查更新", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (info is null)
+        {
+            MessageBox.Show($"已是最新版本（{AppInfo.Version}）。", "检查更新",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var notes = string.IsNullOrWhiteSpace(info.Notes) ? "" : "\n\n" + info.Notes;
+        var confirm = MessageBox.Show(
+            $"发现新版本 {info.Version}（当前 {AppInfo.Version}）{notes}\n\n现在下载并安装？",
+            "发现新版本", MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        try
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"WinPaste-{info.Version}-Setup.exe");
+            await UpdateChecker.DownloadAsync(info.Url, path);
+            Log.Info($"新版本已下载: {path}");
+
+            UpdateChecker.LaunchInstaller(path);
+            Log.Info("安装程序已启动，退出当前实例");
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("下载更新失败", ex);
+            MessageBox.Show("下载失败：" + ex.Message, "检查更新",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OnFeedback()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                AppInfo.RepoUrl + "/issues/new") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("打开反馈页面失败", ex);
         }
     }
 

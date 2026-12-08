@@ -27,6 +27,10 @@ public sealed class AppSettings
     /// <summary>是否发送匿名使用统计（设备标识 + 版本号，绝不包含剪贴板内容）。</summary>
     public bool TelemetryEnabled { get; set; } = true;
 
+    /// <summary>version.json 的地址。留空则关闭更新检查。</summary>
+    public string UpdateEndpoint { get; set; } =
+        "https://raw.githubusercontent.com/litter-thinker/winpaste/main/version.json";
+
     public static AppSettings Load(string path)
     {
         try

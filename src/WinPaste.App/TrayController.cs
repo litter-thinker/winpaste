@@ -28,7 +28,9 @@ public sealed class TrayController : IDisposable
         bool glassEnabled,
         Action<bool> onGlassToggled,
         bool telemetryEnabled,
-        Action<bool> onTelemetryToggled)
+        Action<bool> onTelemetryToggled,
+        Action onCheckUpdate,
+        Action onFeedback)
     {
         _menu = new Forms.ContextMenuStrip();
 
@@ -99,6 +101,8 @@ public sealed class TrayController : IDisposable
         _menu.Items.Add(telemetryItem);
 
         _menu.Items.Add(new Forms.ToolStripSeparator());
+        _menu.Items.Add("检查更新", null, (_, _) => onCheckUpdate());
+        _menu.Items.Add("反馈问题", null, (_, _) => onFeedback());
         _menu.Items.Add($"关于 WinPaste {AppInfo.Version}", null, (_, _) => ShowAbout());
         _menu.Items.Add("退出", null, (_, _) => onExit());
 
