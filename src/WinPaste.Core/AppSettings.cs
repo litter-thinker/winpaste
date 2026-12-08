@@ -27,6 +27,9 @@ public sealed class AppSettings
     /// <summary>是否发送匿名使用统计（设备标识 + 版本号，绝不包含剪贴板内容）。</summary>
     public bool TelemetryEnabled { get; set; } = true;
 
+    /// <summary>首次运行是否已告知匿名统计（合规要求，只提示一次）。</summary>
+    public bool PrivacyNoticeShown { get; set; }
+
     /// <summary>
     /// version.json 的地址。留空则关闭更新检查。
     /// 注意：raw.githubusercontent.com 和 jsDelivr 在国内多数网络不可达（实测 HTTP 000），

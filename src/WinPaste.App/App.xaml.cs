@@ -48,6 +48,22 @@ public partial class App : System.Windows.Application
         {
             AppPaths.Ensure();
             Log.Init(AppPaths.LogsDir);
+
+            // 任何未处理异常都落日志，避免"闪退且没有任何线索"
+            DispatcherUnhandledException += (_, args) =>
+            {
+                Log.Error("界面线程未处理异常", args.Exception);
+                args.Handled = true;
+            };
+
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+                Log.Error("进程级未处理异常", args.ExceptionObject as Exception);
+
+            TaskScheduler.UnobservedTaskException += (_, args) =>
+            {
+                Log.Error("未观察的任务异常", args.Exception);
+                args.SetObserved();
+            };
             _settings = AppSettings.Load(AppPaths.SettingsPath);
 
             // 匿名设备标识：首次运行生成一次，之后一直沿用。与个人身份无关。
@@ -170,6 +186,21 @@ public partial class App : System.Windows.Application
             Log.Info($"毛玻璃效果: {(_settings.GlassEffect ? (glass ? "已启用" : "启用失败，回退纯白") : "关闭")}");
 
             Log.Info("初始化完成。");
+
+            // 首次运行告知一次：收集什么、怎么关掉
+            if (!_settings.PrivacyNoticeShown)
+            {
+                _settings.PrivacyNoticeShown = true;
+                _settings.Save(AppPaths.SettingsPath);
+
+                _tray?.Notify("WinPaste 已就绪",
+                    "按 Alt+V 唤起面板。\n" +
+                    "我们只收集匿名设备标识与版本号用于统计，不含任何剪贴板内容；" +
+                    "可在托盘菜单关闭。",
+                    8000);
+            }
+
+            Telemetry.Ping("start");
 
             // 首次启动必须让用户看见东西。托盘程序静默启动，用户会以为它没打开。
             ShowPanel();

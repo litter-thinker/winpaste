@@ -1,3 +1,4 @@
+using System.IO;
 using WinPaste.Core;
 using WinPaste.Data;
 using WinPaste.Platform;
@@ -18,6 +19,9 @@ public sealed class ClipService : IDisposable
 
     /// <summary>单条文本上限。Paste 之类工具也在几十万字符量级，这里取 20 万。</summary>
     public const int MaxTextChars = 200_000;
+
+    /// <summary>图片总体积上限。条数控制挡不住 4K 截图，这里再加一道体积闸。</summary>
+    public const long MaxImageBytes = 800L * 1024 * 1024;
 
     private readonly ClipStore _store;
     private readonly object _writeGate = new();
@@ -94,6 +98,7 @@ public sealed class ClipService : IDisposable
                         ImageStore.DeleteFiles(removed.Full, removed.Thumb);
 
                     _cache = _store.All();
+                    EnforceImageBudget();
                 }
 
                 Log.Info($"已收录，当前 {_cache.Count} 条");
@@ -153,6 +158,49 @@ public sealed class ClipService : IDisposable
         lock (_writeGate)
         {
             return _store.UpsertText(text);
+        }
+    }
+
+    /// <summary>图片总体积超限时，从最久未用的开始删，直到回到预算内。收藏项不参与。</summary>
+    private void EnforceImageBudget()
+    {
+        var images = _cache
+            .Where(c => c.Kind == "image" && !c.Pinned)
+            .OrderBy(c => c.UsedAt)
+            .ToList();
+
+        if (images.Count == 0) return;
+
+        long total = 0;
+        foreach (var image in images) total += FileSize(image.ImagePath);
+
+        if (total <= MaxImageBytes) return;
+
+        var freed = 0L;
+
+        foreach (var image in images)
+        {
+            if (total - freed <= MaxImageBytes) break;
+
+            var size = FileSize(image.ImagePath);
+            var removed = _store.Delete(image.Id);
+            ImageStore.DeleteFiles(removed.Full, removed.Thumb);
+            freed += size;
+        }
+
+        Log.Info($"图片体积超限，已清理 {freed / 1024 / 1024} MB");
+        _cache = _store.All();
+    }
+
+    private static long FileSize(string? path)
+    {
+        try
+        {
+            return string.IsNullOrEmpty(path) ? 0 : new FileInfo(path).Length;
+        }
+        catch
+        {
+            return 0;
         }
     }
 
