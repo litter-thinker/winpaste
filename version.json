@@ -1,0 +1,6 @@
+{
+  "version": "1.0.1",
+  "url": "https://github.com/litter-thinker/winpaste/releases/download/v1.0.1/WinPaste-1.0.1-Setup.exe",
+  "notes": "修复升级后启动崩溃、鼠标点卡片粘不上；搜索支持多关键词。",
+  "published": "2026-12-10"
+}
