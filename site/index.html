@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WinPaste — 按 Alt+V 就能找到刚才复制的东西</title>
+<style>
+  :root{
+    --ink:#1f2329; --muted:#6b7280; --line:#e6e8ec; --bg:#ffffff;
+    --brand:#2563eb; --brand-soft:#eef3fe; --surface:#f7f8fa;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+    line-height:1.7; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:820px;margin:0 auto;padding:72px 24px 96px}
+  h1{font-size:40px;line-height:1.25;margin:0 0 16px;letter-spacing:-.5px}
+  .lead{font-size:17px;color:var(--muted);margin:0 0 40px}
+  .actions{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .btn{
+    display:inline-block;padding:13px 26px;border-radius:10px;text-decoration:none;
+    font-size:15px;font-weight:600;transition:transform .12s ease, box-shadow .12s ease;
+  }
+  .btn:hover{transform:translateY(-1px)}
+  .btn-primary{background:var(--brand);color:#fff;box-shadow:0 6px 18px rgba(37,99,235,.22)}
+  .btn-ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+  .meta{font-size:13px;color:var(--muted);margin-bottom:56px}
+  h2{font-size:20px;margin:52px 0 18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .card b{display:block;font-size:15px;margin-bottom:6px}
+  .card span{font-size:14px;color:var(--muted)}
+  kbd{
+    background:#fff;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;
+    padding:2px 7px;font-size:13px;font-family:ui-monospace,Consolas,monospace;
+  }
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600}
+  .note{
+    background:var(--brand-soft);border-radius:12px;padding:16px 18px;
+    font-size:14px;color:#1e40af;margin-top:16px;
+  }
+  footer{margin-top:72px;padding-top:24px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+  code{background:var(--surface);padding:2px 6px;border-radius:5px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>按 <kbd>Alt</kbd>+<kbd>V</kbd>，<br>就能找到刚才复制的东西</h1>
+  <p class="lead">
+    WinPaste 是一个 Windows 剪贴板历史工具。它待在你屏幕底部，
+    不抢焦点、不打断输入，选完就直接粘回你刚才在写的地方。
+  </p>
+
+  <div class="actions">
+    <a class="btn btn-primary" href="WinPaste-1.0.1-Setup.exe">下载安装版（123MB）</a>
+    <a class="btn btn-ghost" href="WinPaste-1.0.1-Portable.zip">免安装版（59MB）</a>
+  </div>
+  <p class="meta">
+    版本 1.0.1 · Windows 10 / 11（64 位）· 免安装 .NET 运行时 · 完全免费
+  </p>
+
+  <h2>它能做什么</h2>
+  <div class="grid">
+    <div class="card"><b>记住所有复制</b><span>文字和图片都收，按内容去重，重复复制不会堆一堆。</span></div>
+    <div class="card"><b>序号快选</b><span>按住 <kbd>Alt</kbd> 显示编号，<kbd>Alt</kbd>+<kbd>3</kbd> 直接粘第 3 条。</span></div>
+    <div class="card"><b>不打断输入</b><span>面板弹出时不抢焦点，光标一直在你原来的输入框里。</span></div>
+    <div class="card"><b>收藏夹</b><span>常用的地址、账号、模板钉住，随时取用。</span></div>
+    <div class="card"><b>空格预览</b><span>内容太长看不全？空格打开预览，还能直接改。</span></div>
+    <div class="card"><b>图片支持</b><span>截图复制后以缩略图呈现，点一下就能粘回聊天框。</span></div>
+  </div>
+
+  <h2>快捷键</h2>
+  <table>
+    <tr><th>按键</th><th>作用</th></tr>
+    <tr><td><kbd>Alt</kbd>+<kbd>V</kbd></td><td>唤起 / 收起面板</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>切换卡片</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>粘贴选中的内容</td></tr>
+    <tr><td><kbd>空格</kbd></td><td>打开预览（可编辑）</td></tr>
+    <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>0</kbd></td><td>直接粘贴第 N 条</td></tr>
+    <tr><td><kbd>Alt</kbd>+<kbd>F</kbd> / <kbd>D</kbd></td><td>在搜索 / 收藏夹 / 历史之间切换</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>关闭面板</td></tr>
+  </table>
+
+  <h2>关于"未知发布者"提示</h2>
+  <p style="font-size:14px;color:var(--muted)">
+    首次运行时 Windows 可能弹出「Windows 已保护你的电脑」。这是因为本软件暂未购买代码签名证书，
+    并不代表文件有问题。
+  </p>
+  <div class="note">
+    点「更多信息」→「仍要运行」即可。<br>
+    你也可以核对文件完整性：<code>SHA256SUMS.txt</code> 里是对应的校验值。
+  </div>
+
+  <h2>隐私</h2>
+  <p style="font-size:14px;color:var(--muted)">
+    所有剪贴板内容只存在你自己的电脑上（SQLite 文件），不上传、不联网同步。
+    软件只会上报一个随机生成的匿名设备标识和版本号用于统计装机量，
+    可在托盘菜单里随时关闭。
+  </p>
+
+  <footer>
+    WinPaste 1.0.1 · 更新日志见仓库 CHANGELOG.md<br>
+    遇到问题请到仓库 Issues 反馈，附上版本号和复现步骤会快很多。
+  </footer>
+
+</div>
+</body>
+</html>

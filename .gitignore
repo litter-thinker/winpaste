@@ -10,3 +10,5 @@ publish-*/
 *.log
 release/
 src/WinPaste.Setup/payload/
+site/*.exe
+site/*.zip
