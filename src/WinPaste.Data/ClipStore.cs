@@ -56,14 +56,26 @@ public sealed class ClipStore : IDisposable
     /// </summary>
     private void MigrateToV2()
     {
-        var version = Convert.ToInt32(ScalarRaw("PRAGMA user_version;"));
-        if (version >= 2) return;
+        // 不能只看 user_version：老版本每次启动都会把它重置为 1，
+        // 可能出现「版本号是 1、列却已经存在」的状态，直接 ALTER 会崩。
+        // 所以按列是否存在逐个判断，保证幂等。
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = _conn.CreateCommand())
+        {
+            cmd.CommandText = "PRAGMA table_info(clips);";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) columns.Add(reader.GetString(1));
+        }
 
-        Exec("ALTER TABLE clips ADD COLUMN uid TEXT;");
-        Exec("ALTER TABLE clips ADD COLUMN updated_at INTEGER;");
-        Exec("ALTER TABLE clips ADD COLUMN deleted_at INTEGER;");
+        if (!columns.Contains("uid"))
+            Exec("ALTER TABLE clips ADD COLUMN uid TEXT;");
 
-        // 存量数据补 uid（随机 16 字节十六进制，等价于 GUID）与 updated_at
+        if (!columns.Contains("updated_at"))
+            Exec("ALTER TABLE clips ADD COLUMN updated_at INTEGER;");
+
+        if (!columns.Contains("deleted_at"))
+            Exec("ALTER TABLE clips ADD COLUMN deleted_at INTEGER;");
+
         Exec("UPDATE clips SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL;");
         Exec("UPDATE clips SET updated_at = used_at WHERE updated_at IS NULL;");
 

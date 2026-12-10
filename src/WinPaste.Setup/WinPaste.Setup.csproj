@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <!-- 主程序由 build-release.sh 复制进来，再打包进安装器 -->
-    <EmbeddedResource Include="payload\WinPaste.exe" Condition="Exists('payload\WinPaste.exe')" />
+    <EmbeddedResource Include="payload\payload.zip" Condition="Exists('payload\payload.zip')" />
   </ItemGroup>
 
 </Project>

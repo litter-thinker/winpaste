@@ -32,7 +32,7 @@ internal static class Program
         {
             try
             {
-                Installer.Run(desktopShortcut: true, autoStart: true, progress: null, launch: false);
+                Installer.Run(desktopShortcut: true, autoStart: true, progress: null, launch: false, silentRuntimeOk: true);
             }
             catch (Exception ex)
             {
@@ -51,7 +51,7 @@ internal static class Program
 /// <summary>安装/卸载的实际步骤，UI 和静默模式共用。</summary>
 internal static class Installer
 {
-    public static void Run(bool desktopShortcut, bool autoStart, Action<string, int>? progress, bool launch)
+    public static void Run(bool desktopShortcut, bool autoStart, Action<string, int>? progress, bool launch, bool silentRuntimeOk = false)
     {
         progress?.Invoke("正在关闭已运行的 WinPaste…", 10);
         foreach (var process in Process.GetProcessesByName(Program.AppName))
@@ -129,14 +129,60 @@ internal static class Installer
     {
         var assembly = Assembly.GetExecutingAssembly();
         var name = assembly.GetManifestResourceNames()
-            .FirstOrDefault(n => n.EndsWith("WinPaste.exe", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(n => n.EndsWith("payload.zip", StringComparison.OrdinalIgnoreCase));
 
         if (name is null)
-            throw new InvalidOperationException("安装包内缺少主程序，可能下载不完整。");
+            throw new InvalidOperationException("安装包内缺少程序文件，可能下载不完整。");
 
         using var source = assembly.GetManifestResourceStream(name)!;
-        using var target = File.Create(Program.ExePath);
-        source.CopyTo(target);
+        using var archive = new System.IO.Compression.ZipArchive(source, System.IO.Compression.ZipArchiveMode.Read);
+
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name)) continue;
+
+            var target = Path.Combine(Program.InstallDir, entry.FullName);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using var input = entry.Open();
+            using var output = File.Create(target);
+            input.CopyTo(output);
+        }
+    }
+
+
+    /// <summary>
+    /// 检查 .NET 8 桌面运行时是否已安装。
+    /// 不能只看 Program Files —— 有的机器装在用户目录（dotnet 的 --install-dir 或 SDK 安装器）。
+    /// </summary>
+    private static bool HasDesktopRuntime()
+    {
+        var roots = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "shared"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "dotnet", "shared"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "dotnet", "shared"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet", "shared")
+        };
+
+        foreach (var root in roots)
+        {
+            try
+            {
+                var desktop = Path.Combine(root, "Microsoft.WindowsDesktop.App");
+                if (!Directory.Exists(desktop)) continue;
+
+                if (Directory.GetDirectories(desktop)
+                    .Select(Path.GetFileName)
+                    .Any(n => n is not null && n.StartsWith("8.", StringComparison.Ordinal)))
+                    return true;
+            }
+            catch
+            {
+                // 某个路径没权限就跳过
+            }
+        }
+
+        return false;
     }
 
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WinPaste";
@@ -151,6 +197,10 @@ internal static class Installer
 
             var target = Path.Combine(Program.InstallDir, "Uninstall.exe");
             if (string.Equals(self, target, StringComparison.OrdinalIgnoreCase)) return;
+
+            // 安装器体积大时（自带运行时）不再复制一份，避免安装目录翻倍。
+            // 这种情况下卸载指向原始安装包路径。
+            if (new FileInfo(self).Length > 20L * 1024 * 1024) return;
 
             File.Copy(self, target, overwrite: true);
         }
